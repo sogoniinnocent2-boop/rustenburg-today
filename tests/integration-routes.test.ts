@@ -46,7 +46,7 @@ test("ensureReady leaves critical commercial audiences listable", () => {
   const all = listPlans("all");
   assert.ok(Array.isArray(all));
   assert.ok(typeof listPlans === "function");
-  for (const audience of ["business", "resident", "creator"] as const) {
+  for (const audience of ["business", "personal", "school"] as const) {
     const plans = listPlans(audience);
     assert.ok(Array.isArray(plans), `listPlans(${audience}) must return an array`);
   }
