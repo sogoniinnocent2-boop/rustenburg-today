@@ -6,9 +6,9 @@ import { planAction } from "@/server/actions";
 import { activePlan, listPlans, resolveSubscriptionAmount, revenueLines, type PlanAudience } from "@/server/commercial";
 import { all } from "@/server/db";
 import { hasPermission } from "@/server/permissions";
-import { listUserPayments } from "@/server/payments";
+import { effectivePaymentMode, listUserPayments } from "@/server/payments";
 import { currentUser } from "@/server/session";
-import { logPageView, setting } from "@/server/store";
+import { logPageView } from "@/server/store";
 
 const TABS: Array<{ id: PlanAudience; label: string }> = [
   { id: "personal", label: "Personal" },
@@ -40,7 +40,7 @@ export default async function PlansPage({
   const admin = user ? hasPermission(user.id, "admin.access") : false;
   const revenue = admin ? revenueLines() : [];
   const paymentHistory = user ? listUserPayments(user.id).slice(0, 8) : [];
-  const paymentMode = setting("payment_mode", "disabled");
+  const paymentMode = effectivePaymentMode();
   const paymentCopy =
     paymentMode === "disabled"
       ? "Payments are not connected, so a priced plan opens as a preview. A preview is not a payment and it is not revenue."

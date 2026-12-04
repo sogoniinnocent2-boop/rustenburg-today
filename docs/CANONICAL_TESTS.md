@@ -33,3 +33,9 @@ When quoting results, always include:
 3. `tests` / `pass` / `fail` counts from the runner summary
 
 Do not mix counts from ad-hoc file subsets with the canonical total without saying so.
+
+Staging Paystack readiness (no secrets printed):
+
+```bash
+node scripts/staging-paystack-probe.mjs
+```

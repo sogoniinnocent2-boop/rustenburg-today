@@ -1,75 +1,63 @@
 # Wave 1 blockers (staging / backups / Paystack)
 
-Updated: 2026-12-04 after staging deploy `e8249196-9e14-4d85-a308-7e33b6d8022e` SUCCESS.
+Updated: 2026-12-04 (post `f8da11c` + callback/public-origin fix in progress).
 
 ## Paystack sandbox secrets — BLOCKED
 
 | Field | Value |
 | --- | --- |
-| Staging public key | **SET** — `PAYSTACK_PUBLIC_KEY=pk_test_f7b8810f8a43ab87692c48aafe67b7ba08853e48` |
-| `PAYSTACK_SECRET_KEY` | **UNSET** on staging |
-| `PAYSTACK_WEBHOOK_SECRET` | **UNSET** on staging |
-| Real sandbox charge | **BLOCKED** until owner sets both secrets on Railway staging |
+| Staging public key | **SET** |
+| `PAYSTACK_SECRET_KEY` | **MISSING** on Railway staging (CLI probe) |
+| `PAYSTACK_WEBHOOK_SECRET` | **MISSING** on Railway staging (CLI probe) |
+| Real sandbox charge | **BLOCKED** until owner sets both secrets |
 | Live payments | **Forbidden** without explicit owner approval |
+
+Webhook probe without secrets returns **503** (honest).  
+Safe status endpoint after deploy: `GET /api/v1/payments/provider-status` (booleans only).
 
 ### Owner action (staging only)
 
-1. Paystack Dashboard → Settings → API Keys & Webhooks → copy **test** secret key + webhook signing secret (`whsec_…`).
-2. Set on Railway service `rustenburg-today-staging` / environment `staging` (never commit):
+1. Set on Railway `rustenburg-today-staging` / `staging`:
 
 ```text
 PAYSTACK_SECRET_KEY=sk_test_…
 PAYSTACK_WEBHOOK_SECRET=whsec_…
 ```
 
-3. Register webhook URL (events: `charge.success`, optionally `transfer.success` / `transfer.failed`):
+2. Register Test Mode webhook + callback:
 
 ```text
 https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/webhook
-```
-
-4. Callback / return path used by initialize:
-
-```text
 https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/callback
 ```
 
-5. Keep `PAYMENT_MODE=sandbox`. Do **not** set live keys.
+3. Keep `PAYMENT_MODE=sandbox`. Do **not** set live keys. Keep `PAYSTACK_TRANSFERS_ENABLED=false`.
 
-## Durable different-disk offsite — PARTIAL
+## Durable object-store / second-disk offsite — BLOCKED (ops host)
 
 | Field | Value |
 | --- | --- |
-| Restore drill | **PASS** — `restore-drill-2026-12-04b.json` (`same: true`) |
-| `BACKUP_OFFSITE_DIR` | Configurable; staging/local can use `BACKUP_ALLOW_SAME_VOLUME=true` |
-| Different physical disk | **BLOCKED** on this ops host (only `C:` present) and on Railway hobby (single volume `/data`) |
-| Mitigation | Same-volume flag for ops continuity + restore drill; owner should point `BACKUP_OFFSITE_DIR` at another disk or object store when available |
+| Restore drill | **PASS** (same-volume disposable) |
+| Second physical disk on ops host | **NONE** (C: only) |
+| Object store (`BACKUP_S3_*`) | Code path ready in `src/server/backup-s3.ts` + `npm run backup` — **credentials unset** |
 
-### Owner action
+Owner: create R2/S3 bucket and set `BACKUP_S3_*` on the backup runner (and optionally staging).
 
-Prefer a path on another disk / synced volume / object store mount:
+## Authenticated browser E2E — BLOCKED on bootstrap password
+
+Use privately (never commit):
 
 ```text
-BACKUP_OFFSITE_DIR=D:\rt-offsite-backups
-# omit BACKUP_ALLOW_SAME_VOLUME when on a different disk
+STAGING_ADMIN_EMAIL=…
+STAGING_ADMIN_PASSWORD=…   # from /data/bootstrap-admin.txt on the staging volume
+BASE_URL=https://rustenburg-today-staging-staging.up.railway.app
+node scripts/staging-auth-journey.mjs
 ```
 
-## Paystack Transfer (payouts) — DISABLED by design
+## Callback host bug (fixed in pending commit)
 
-| Field | Value |
-| --- | --- |
-| Code path | Implemented behind `PAYSTACK_TRANSFERS_ENABLED` (ZA `basa` recipient + `POST /transfer`) |
-| Default | **Off** — `schedulePaystackTransfer` returns **501** with capability blockers |
-| Live/auto transfer | **Not authorised** this wave |
+Pre-fix staging returned `Location: https://localhost:8080/en/payments/return…` because Railway `request.url` is internal. Fix: prefer `NEXT_PUBLIC_SITE_URL` / forwarded host via `publicSiteOrigin`.
 
-## Staging service readiness — PASS
+## Transfers
 
-| Field | Value |
-| --- | --- |
-| Env | `staging` `b659510c-7cdd-4d72-8b9b-e140b06984c1` |
-| Service | `rustenburg-today-staging` `44a9449c-d920-46a7-bb34-ee7e09344b0a` |
-| Volume | `rustenburg-today-staging-volume` `160b4794-…` at `/data` (not production volume) |
-| Domain | `https://rustenburg-today-staging-staging.up.railway.app` |
-| Health | `GET /api/v1/health` → 200 `database:ok` |
-
-**Do not** attach `rustenburg-today-volume` (production) to staging.
+`PAYSTACK_TRANSFERS_ENABLED=false` — `schedulePaystackTransfer` stays **501** until authorised.

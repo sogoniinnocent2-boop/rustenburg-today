@@ -4,7 +4,7 @@ import { HiddenLocale, Money, Notice, button, control } from "@/components/chrom
 import { bookAction } from "@/server/actions";
 import { listBooks } from "@/server/shelf";
 import { currentUser } from "@/server/session";
-import { setting } from "@/server/store";
+import { effectivePaymentMode } from "@/server/payments";
 
 export default async function BooksPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { locale } = await params;
@@ -15,7 +15,7 @@ export default async function BooksPage({ params, searchParams }: { params: Prom
     <div className="desk-page space-y-6">
       <header>
         <h1 className="font-serif text-4xl">Books</h1>
-        <p className="mt-2 max-w-2xl text-sm">Write a book here and keep the rights to it. A free book can be read in full. A priced book shows a sample. Payment mode is {setting("payment_mode", "disabled")}, so a price opens as a preview and is not a sale.</p>
+        <p className="mt-2 max-w-2xl text-sm">Write a book here and keep the rights to it. A free book can be read in full. A priced book shows a sample. Payment mode is {effectivePaymentMode()}, so a price opens as a preview and is not a sale.</p>
       </header>
       <Notice error={query.error} notice={query.notice} />
       {books.length ? (

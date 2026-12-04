@@ -7,7 +7,7 @@ import { listMyTickets, listMyUnpaidTicketOrders, organiserEventReport } from "@
 import { ticketOrderAction, ticketPromoAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
 import { currentUser } from "@/server/session";
 import { hasPermission } from "@/server/permissions";
-import { setting } from "@/server/store";
+import { effectivePaymentMode } from "@/server/payments";
 import { all } from "@/server/db";
 
 export default async function TicketsPage({ params, searchParams }: { params: Promise<{ locale: string }> ; searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -18,7 +18,7 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
   const unpaidOrders = user ? listMyUnpaidTicketOrders(user.id) : [];
   const canScan = user ? hasPermission(user.id, "tickets.scan") : false;
   const canManage = user ? hasPermission(user.id, "tickets.manage") : false;
-  const payments = setting("payment_mode", "disabled");
+  const payments = effectivePaymentMode();
   const owned = canManage && user ? all<{ id: string; title: string }>("SELECT id, title FROM events WHERE organiser_id = ? AND deleted_at IS NULL ORDER BY start_at DESC", user.id) : [];
   const organiserReports = canManage && user ? owned.map((event) => organiserEventReport(user, event.id)) : [];
   const rows = publishedTickets();

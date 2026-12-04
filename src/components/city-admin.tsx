@@ -17,12 +17,12 @@ import {
   listOwedPayoutObligations,
   listPayoutAuditHistory,
   listRefundRequestedTickets,
+  paymentModeSources,
   paymentProviderStatus,
   payoutBalanceSummary,
   reconcilePayoutObligation,
 } from "@/server/payments";
 import { currentUser } from "@/server/session";
-import { setting } from "@/server/store";
 
 export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
 
@@ -388,29 +388,37 @@ async function FinanceDesk({ locale }: { locale: string }) {
   }
   const plans = listPlans("all");
   const provider = paymentProviderStatus();
-  const paymentMode = setting("payment_mode", "disabled");
+  const modes = paymentModeSources();
   return (
     <div className="space-y-6">
       <section className="glass-card space-y-3 p-4 text-sm">
         <h2 className="font-serif text-2xl">Payment provider</h2>
         <p>
-          Provider: {provider.provider} · checkout {provider.enabled ? "enabled" : "disabled"} · payment_mode: {paymentMode}
+          Provider: {provider.provider} · checkout {provider.enabled ? "enabled" : "disabled"} · effective mode:{" "}
+          {modes.effective}
         </p>
         <p className="text-muted">
-          Public key: {provider.publicKeyConfigured ? "set" : "missing"} · webhook signing secret (whsec_):{" "}
+          Secret key: {provider.secretKeyConfigured ? "set" : "missing"} · public key:{" "}
+          {provider.publicKeyConfigured ? "set" : "missing"} · webhook signing secret (whsec_):{" "}
           {provider.webhookSigningSecretConfigured ? "set" : "missing"}
+        </p>
+        <p className="text-muted">
+          Mode sources — env PAYMENT_MODE: {modes.env || "unset"} · desk setting: {modes.desk}
+          {modes.envOverridesDesk ? " · env overrides desk" : ""}
         </p>
         <p className="text-muted">{provider.reason}</p>
         <p className="text-muted">
-          Credentials come from environment variables. This form only flips payment_mode. Live charges need type LIVE confirmation — sandbox is the safe staging choice.
+          Credentials come from environment variables (values never shown here). This form only flips the desk payment_mode
+          setting; when PAYMENT_MODE is set on Railway it wins. Live charges need type LIVE confirmation — sandbox is the
+          safe staging choice.
         </p>
         <form action={planAction} className="grid max-w-xl gap-2">
           <HiddenLocale locale={locale} />
           <input type="hidden" name="intent" value="payment_mode" />
           <input type="hidden" name="return" value="/admin/finance" />
           <label className="grid gap-1">
-            <span>payment_mode</span>
-            <select name="payment_mode" className={control} defaultValue={paymentMode}>
+            <span>desk payment_mode {modes.envOverridesDesk ? "(overridden by env until PAYMENT_MODE is cleared)" : ""}</span>
+            <select name="payment_mode" className={control} defaultValue={modes.desk} disabled={modes.envOverridesDesk}>
               <option value="disabled">disabled</option>
               <option value="sandbox">sandbox</option>
               <option value="live">live</option>

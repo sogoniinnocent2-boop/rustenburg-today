@@ -8,7 +8,14 @@ import { briefingRss } from "@/server/engage";
 import { eligiblePopup, markPopupShown, recordAdEvent } from "@/server/commerce";
 import { deskStoryReportCsv } from "@/server/departments";
 import { ensureReady } from "@/server/init";
-import { applyPaymentWebhook, applyPaystackWebhook, initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "@/server/payments";
+import {
+  applyPaymentWebhook,
+  applyPaystackWebhook,
+  initializePaystackPayment,
+  paymentProviderStatus,
+  resolvePayable,
+  type PaymentReferenceType,
+} from "@/server/payments";
 import { searchPlatform, searchSuggest } from "@/server/search";
 import { readUpload } from "@/server/uploads";
 import { get } from "@/server/db";
@@ -101,6 +108,18 @@ function originAllowed(request: Request): boolean {
   return new URL(origin).host === host;
 }
 
+/** Public site origin for redirects — Railway proxies make request.url look like localhost. */
+function publicSiteOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) return configured;
+  const forwardedHost = (request.headers.get("x-forwarded-host") || "").split(",")[0]?.trim();
+  const host = forwardedHost || request.headers.get("host") || new URL(request.url).host;
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim();
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  const proto = protoHeader || (local ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
 export async function GET(request: Request, context: { params: Promise<{ path: string[] }> }) {
   const { path } = await context.params;
   ensureReady();
@@ -123,12 +142,18 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
   }
   if (key === "payments/callback") {
     // Paystack redirects browsers here with ?reference= / ?trxref= (GET).
+    // Prefer public site URL / forwarded host — Railway internal request.url is localhost.
     const locale = (url.searchParams.get("locale") || "en").slice(0, 8);
-    const target = new URL(`/${locale}/payments/return`, url.origin);
+    const publicBase = publicSiteOrigin(request);
+    const target = new URL(`/${locale}/payments/return`, publicBase);
     url.searchParams.forEach((value, name) => {
       if (name !== "locale") target.searchParams.set(name, value);
     });
     return NextResponse.redirect(target, 303);
+  }
+  if (key === "payments/provider-status") {
+    // Safe boolean status only — never returns secret values.
+    return json(paymentProviderStatus());
   }
   if (key === "search/suggest") return json(searchSuggest(url.searchParams.get("q") || ""));
   if (key === "search") {
@@ -249,11 +274,11 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
       }
       if (!/^[0-9a-f-]{36}$/i.test(referenceId)) return fail("Choose a valid reference_id", 400);
       const payable = resolvePayable(referenceType, referenceId, user.id);
-      const origin = new URL(request.url);
+      const siteOrigin = publicSiteOrigin(request);
       const callbackUrl =
         typeof body.callback_url === "string" && body.callback_url.trim()
           ? body.callback_url.trim()
-          : `${origin.protocol}//${origin.host}/api/v1/payments/callback?locale=en`;
+          : `${siteOrigin}/api/v1/payments/callback?locale=en`;
       const result = await initializePaystackPayment({
         email: user.email,
         amountCents: payable.amountCents,

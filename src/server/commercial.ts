@@ -5,6 +5,7 @@ import { all, get, newId, run } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { hasPermission, requirePermission } from "./permissions";
+import { effectivePaymentMode } from "./payments";
 import { audit, rateLimit, setting } from "./store";
 
 export const QUOTE_CATEGORIES = ["plumbing", "photography", "building", "moving", "mechanic", "catering"] as const;
@@ -118,7 +119,7 @@ export function subscribe(
   const amountCents = resolveSubscriptionAmount(plan, billingInterval);
   const id = newId();
   const stamp = new Date().toISOString();
-  const paymentsOpen = setting("payment_mode", "disabled") !== "disabled";
+  const paymentsOpen = effectivePaymentMode() !== "disabled";
   const status = amountCents === 0 ? "active" : paymentsOpen ? "unpaid" : "preview";
   run(
     "INSERT INTO business_subscriptions (id, user_id, plan_code, amount_cents, status, created_at, paid_at, billing_interval) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

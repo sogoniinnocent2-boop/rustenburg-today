@@ -62,12 +62,51 @@ afterEach(() => {
 });
 
 test("GET /api/v1/payments/callback redirects to locale return with reference", async () => {
+  const previousSite = process.env.NEXT_PUBLIC_SITE_URL;
+  delete process.env.NEXT_PUBLIC_SITE_URL;
   const request = new Request("http://127.0.0.1/api/v1/payments/callback?reference=rt_abc&trxref=rt_abc", {
     method: "GET",
   });
   const response = await GET(request, { params: Promise.resolve({ path: ["payments", "callback"] }) });
   assert.equal(response.status, 303);
   assert.equal(response.headers.get("location"), "http://127.0.0.1/en/payments/return?reference=rt_abc&trxref=rt_abc");
+
+  process.env.NEXT_PUBLIC_SITE_URL = "https://rustenburg-today-staging-staging.up.railway.app";
+  const proxied = new Request("http://localhost:8080/api/v1/payments/callback?reference=rt_abc&locale=en", {
+    method: "GET",
+  });
+  const fixed = await GET(proxied, { params: Promise.resolve({ path: ["payments", "callback"] }) });
+  assert.equal(fixed.status, 303);
+  assert.equal(
+    fixed.headers.get("location"),
+    "https://rustenburg-today-staging-staging.up.railway.app/en/payments/return?reference=rt_abc",
+  );
+  if (previousSite === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+  else process.env.NEXT_PUBLIC_SITE_URL = previousSite;
+});
+
+test("GET /api/v1/payments/provider-status never returns secret values", async () => {
+  const response = await GET(new Request("http://127.0.0.1/api/v1/payments/provider-status"), {
+    params: Promise.resolve({ path: ["payments", "provider-status"] }),
+  });
+  assert.equal(response.status, 200);
+  const payload = (await response.json()) as {
+    ok: boolean;
+    data: {
+      secretKeyConfigured: boolean;
+      webhookSigningSecretConfigured: boolean;
+      mode: string;
+      modeSources: { effective: string };
+    };
+  };
+  assert.equal(payload.ok, true);
+  assert.equal(typeof payload.data.secretKeyConfigured, "boolean");
+  assert.equal(typeof payload.data.webhookSigningSecretConfigured, "boolean");
+  assert.ok(payload.data.modeSources?.effective);
+  const raw = JSON.stringify(payload);
+  assert.equal(raw.includes("sk_test_route"), false);
+  assert.equal(raw.includes("whsec_route_test"), false);
+  assert.equal(raw.includes(process.env.PAYSTACK_SECRET_KEY || "___"), false);
 });
 
 test("POST /api/v1/payments/webhook accepts Paystack-Signature on exact raw body", async () => {

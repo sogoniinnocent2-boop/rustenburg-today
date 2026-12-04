@@ -137,11 +137,36 @@ export function signPaystackWebhookBody(rawBody: string | Buffer, secret: string
   return `t=${t},v1=${kid}:${hex}`;
 }
 
-function paymentMode(): string {
-  // Railway/staging can set PAYMENT_MODE without waiting for admin desk seed.
+/**
+ * Effective payment mode: PAYMENT_MODE env overrides the admin desk DB setting.
+ * Use this everywhere checkout / preview gates are enforced.
+ */
+export function effectivePaymentMode(): string {
   const fromEnv = process.env.PAYMENT_MODE?.trim().toLowerCase();
   if (fromEnv === "disabled" || fromEnv === "sandbox" || fromEnv === "live") return fromEnv;
   return setting("payment_mode", "disabled");
+}
+
+/** @deprecated Prefer effectivePaymentMode — kept as internal alias. */
+function paymentMode(): string {
+  return effectivePaymentMode();
+}
+
+export function paymentModeSources(): {
+  effective: string;
+  env: string | null;
+  desk: string;
+  envOverridesDesk: boolean;
+} {
+  const envRaw = process.env.PAYMENT_MODE?.trim().toLowerCase() || null;
+  const env = envRaw === "disabled" || envRaw === "sandbox" || envRaw === "live" ? envRaw : null;
+  const desk = setting("payment_mode", "disabled");
+  return {
+    effective: effectivePaymentMode(),
+    env,
+    desk,
+    envOverridesDesk: Boolean(env),
+  };
 }
 
 function assertPaystackReady(): string {
@@ -1464,12 +1489,15 @@ export function paymentProviderStatus(): {
   enabled: boolean;
   reason: string;
   publicKeyConfigured: boolean;
+  secretKeyConfigured: boolean;
   webhookSigningSecretConfigured: boolean;
   mode: string;
+  modeSources: ReturnType<typeof paymentModeSources>;
 } {
   ensureReady();
   const provider = process.env.PAYMENT_PROVIDER || "none";
-  const mode = paymentMode();
+  const modeSources = paymentModeSources();
+  const mode = modeSources.effective;
   const payfast = Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PASSPHRASE);
   const paystackKey = Boolean(paystackSecret());
   const publicKeyConfigured = Boolean(paystackPublicKey());
@@ -1481,8 +1509,10 @@ export function paymentProviderStatus(): {
       enabled: false,
       reason: "No payment provider is configured. Payments stay disabled.",
       publicKeyConfigured,
+      secretKeyConfigured: paystackKey,
       webhookSigningSecretConfigured,
       mode,
+      modeSources,
     };
   }
   if (provider === "paystack") {
@@ -1492,8 +1522,10 @@ export function paymentProviderStatus(): {
         enabled: false,
         reason: "Paystack is named, but PAYSTACK_SECRET_KEY is not set. Payments stay disabled.",
         publicKeyConfigured,
+        secretKeyConfigured: false,
         webhookSigningSecretConfigured,
         mode,
+        modeSources,
       };
     }
     if (mode !== "sandbox" && mode !== "live") {
@@ -1502,8 +1534,10 @@ export function paymentProviderStatus(): {
         enabled: false,
         reason: `Paystack credentials are present, but payment_mode is '${mode || "disabled"}'. Set payment_mode to sandbox or live to enable checkout.`,
         publicKeyConfigured,
+        secretKeyConfigured: true,
         webhookSigningSecretConfigured,
         mode,
+        modeSources,
       };
     }
     const webhookHint = webhookSigningSecretConfigured
@@ -1514,8 +1548,10 @@ export function paymentProviderStatus(): {
       enabled: true,
       reason: `Paystack is configured for ${mode} charges. ${webhookHint}`,
       publicKeyConfigured,
+      secretKeyConfigured: true,
       webhookSigningSecretConfigured,
       mode,
+      modeSources,
     };
   }
   if (provider === "payfast" && !payfast) {
@@ -1524,8 +1560,10 @@ export function paymentProviderStatus(): {
       enabled: false,
       reason: "PayFast is named, but the merchant id, key and passphrase are not all set. Payments stay disabled.",
       publicKeyConfigured,
+      secretKeyConfigured: paystackKey,
       webhookSigningSecretConfigured,
       mode,
+      modeSources,
     };
   }
   return {
@@ -1533,7 +1571,9 @@ export function paymentProviderStatus(): {
     enabled: false,
     reason: "Provider settings may be present, but no sandbox payment has succeeded. Payments stay disabled.",
     publicKeyConfigured,
+    secretKeyConfigured: paystackKey,
     webhookSigningSecretConfigured,
     mode,
+    modeSources,
   };
 }

@@ -5,7 +5,8 @@ import { all, get, newId, run } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { requirePermission } from "./permissions";
-import { audit, setting } from "./store";
+import { effectivePaymentMode } from "./payments";
+import { audit } from "./store";
 
 const LIVE_CATEGORIES = ["community", "school", "business", "sport", "music", "study"];
 
@@ -27,7 +28,7 @@ export function publishBook(user: SessionUser, input: { title: string; descripti
   const language = ["en", "tn", "af"].includes(input.language) ? input.language : "en";
   const price = Math.max(0, Math.floor(input.priceCents));
   if (price > 0 && price < 100) throw new AppError(400, "A priced book starts at R1.00");
-  const status = price === 0 ? "published" : setting("payment_mode", "disabled") === "disabled" ? "preview" : "unpaid";
+  const status = price === 0 ? "published" : effectivePaymentMode() === "disabled" ? "preview" : "unpaid";
   const id = newId();
   const slug = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "book"}-${id.slice(0, 8)}`;
   const stamp = new Date().toISOString();
