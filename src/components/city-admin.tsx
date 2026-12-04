@@ -300,6 +300,9 @@ async function FinanceDesk({ locale }: { locale: string }) {
         <h2 className="font-serif text-2xl">Unpaid</h2>
         <p>Marketplace orders unpaid: {finance.unpaidOrders}</p>
         <p>Ticket orders unpaid: {finance.unpaidTicketOrders}</p>
+        <p>Abandoned marketplace orders (&gt;24h unpaid): {finance.abandonedOrders}</p>
+        <p>Abandoned ticket holds (&gt;15m unpaid or released): {finance.abandonedTicketHolds}</p>
+        <p>Subscriptions expiring within 7 days: {finance.expiringSubscriptions.length}</p>
       </section>
       <section className="glass-card space-y-3 p-4 text-sm">
         <h2 className="font-serif text-2xl">Commission and fees</h2>

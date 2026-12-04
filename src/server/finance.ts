@@ -2,7 +2,7 @@ import { all, get } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { requirePermission } from "./permissions";
-import { revenueLines } from "./commercial";
+import { listExpiringSubscriptions, revenueLines, type ExpiringSubscription } from "./commercial";
 import { paymentProviderStatus } from "./payments";
 import { putSetting, setting } from "./store";
 import type { SessionUser } from "./auth";
@@ -24,6 +24,11 @@ export type FinanceSnapshot = {
   subscriptionsByAudienceStatus: Array<{ audience: string; status: string; count: number }>;
   unpaidOrders: number;
   unpaidTicketOrders: number;
+  /** Ticket holds released after the 15-minute unpaid window (payment_status = expired). */
+  abandonedTicketHolds: number;
+  /** Marketplace orders still unpaid more than 24 hours after creation (left unpaid; not auto-cancelled). */
+  abandonedOrders: number;
+  expiringSubscriptions: ExpiringSubscription[];
   marketplaceCommissionBps: number;
   ticketServiceFeeBps: number;
   marketplaceCommissionNote: string;
@@ -98,6 +103,24 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
     ? countSql("SELECT COUNT(*) as c FROM ticket_orders WHERE payment_status = 'unpaid'")
     : 0;
 
+  const abandonedOrderCutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const ticketHoldCutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+  const abandonedTicketHolds = tableExists("ticket_orders")
+    ? countSql(
+        `SELECT COUNT(*) as c FROM ticket_orders
+         WHERE payment_status = 'expired'
+            OR (payment_status = 'unpaid' AND created_at < ?)`,
+        ticketHoldCutoff,
+      )
+    : 0;
+  const abandonedOrders = tableExists("marketplace_orders")
+    ? countSql(
+        "SELECT COUNT(*) as c FROM marketplace_orders WHERE payment_status = 'unpaid' AND created_at < ?",
+        abandonedOrderCutoff,
+      )
+    : 0;
+  const expiringSubscriptions = tableExists("business_subscriptions") ? listExpiringSubscriptions(7) : [];
+
   const marketplace = parseBps(setting("marketplace_commission_bps", ""));
   const ticketFee = parseBps(setting("ticket_service_fee_bps", ""));
 
@@ -110,6 +133,9 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
     subscriptionsByAudienceStatus,
     unpaidOrders,
     unpaidTicketOrders,
+    abandonedTicketHolds,
+    abandonedOrders,
+    expiringSubscriptions,
     marketplaceCommissionBps: marketplace.value,
     ticketServiceFeeBps: ticketFee.value,
     marketplaceCommissionNote: "not configured as revenue until payouts exist",

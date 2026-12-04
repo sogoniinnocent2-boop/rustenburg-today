@@ -113,6 +113,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyPropertyFeatured(db);
   applyHomeworkAndGroupBooking(db);
   applyEducationCertificatesAndTicketSalesWindows(db);
+  applySubscriptionPeriodAndJobKind(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -435,6 +436,22 @@ function applyEducationCertificatesAndTicketSalesWindows(db: DatabaseSync): void
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0029_edu_certs_ticket_sales",
+    new Date().toISOString(),
+  );
+}
+
+/** Subscription period ends and opportunity kinds on jobs. Additive only. */
+function applySubscriptionPeriodAndJobKind(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0030_subscriptions_jobs_kinds") || applied.has("0030_subscription_period_job_kind")) return;
+
+  addColumn(db, "business_subscriptions", "period_end", "TEXT");
+  addColumn(db, "jobs", "job_kind", "TEXT NOT NULL DEFAULT 'job'");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_business_subscriptions_period_end ON business_subscriptions(status, period_end)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_job_kind ON jobs(job_kind, status)");
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0030_subscriptions_jobs_kinds",
     new Date().toISOString(),
   );
 }

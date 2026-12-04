@@ -23,7 +23,7 @@ import { listJobAlerts } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { MapView } from "@/components/map-view";
 
-export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string }> }) {
+export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string; kind?: string }> }) {
   const { locale, section } = await params;
   const query = await searchParams;
   const meta = sectionBySlug(section);
@@ -43,7 +43,7 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       </div>
       {section !== "news" ? <DepartmentStories locale={locale} section={section} /> : null}
       {section !== "news" ? <DepartmentWires locale={locale} section={section} /> : null}
-      <SectionBody locale={locale} section={section} userId={user?.id || null} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} />
+      <SectionBody locale={locale} section={section} userId={user?.id || null} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} kind={query.kind} />
     </div>
   );
 }
@@ -124,7 +124,7 @@ function DepartmentStories({ locale, section }: { locale: string; section: strin
   );
 }
 
-function SectionBody({ locale, section, userId, category, q, soon, view }: { locale: string; section: string; userId: string | null; category?: string; q?: string; soon?: boolean; view?: string }) {
+function SectionBody({ locale, section, userId, category, q, soon, view, kind }: { locale: string; section: string; userId: string | null; category?: string; q?: string; soon?: boolean; view?: string; kind?: string }) {
   if (section === "news") {
     const corrections = listCorrections();
     const deskStories = listDepartmentStories("news", locale, 6);
@@ -271,10 +271,25 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
   }
   if (section === "jobs") {
     const alerts = userId ? listJobAlerts(userId) : [];
+    const kindFilters = ["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"] as const;
+    const kindQuery = kind && kindFilters.includes(kind as (typeof kindFilters)[number]) ? kind : undefined;
+    const jobsHref = (opts: { soon?: boolean; kind?: string }) => {
+      const params = new URLSearchParams();
+      if (opts.soon) params.set("soon", "1");
+      if (opts.kind) params.set("kind", opts.kind);
+      const qs = params.toString();
+      return localePath(locale, qs ? `/jobs?${qs}` : "/jobs");
+    };
     return (
       <div className="space-y-4">
         <p className="glass-card p-4 text-sm">Do not pay an employment application fee through this platform. An employer identity check is not proof that every vacancy from that employer is genuine. Report a listing that asks for money, banking details or an off-platform payment.</p>
-        <p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs")}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs?soon=1")}>Closing within 14 days</Link>}</p>
+        <p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={jobsHref({ kind: kindQuery })}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={jobsHref({ soon: true, kind: kindQuery })}>Closing within 14 days</Link>}</p>
+        <p className="flex flex-wrap gap-2 text-sm">
+          <Link className={`rounded-full border px-3 py-1 ${!kindQuery ? "font-semibold" : ""}`} href={jobsHref({ soon })}>All kinds</Link>
+          {kindFilters.map((value) => (
+            <Link key={value} className={`rounded-full border px-3 py-1 capitalize ${kindQuery === value ? "font-semibold" : ""}`} href={jobsHref({ soon, kind: value })}>{value}</Link>
+          ))}
+        </p>
         {userId ? (
           <section className="glass-card space-y-3 p-4">
             <h2 className="font-serif text-xl">Job alerts</h2>
@@ -298,7 +313,7 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
         ) : (
           <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/jobs")}>Sign in</Link> to save a job alert.</p>
         )}
-        {grid(locale, listJobs(soon ? { withinDays: 14 } : {}), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}
+        {grid(locale, listJobs({ withinDays: soon ? 14 : undefined, kind: kindQuery }), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_kind || item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}
       </div>
     );
   }

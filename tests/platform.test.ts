@@ -689,6 +689,24 @@ test("saved titles, topic alerts, translations, closing dates and account closur
   const closing = listJobs({ withinDays: 14 });
   assert.equal(closing.some((item) => item.id === near), true);
   assert.equal(closing.some((item) => item.id === far), false);
+  const volunteer = createJob(seller, {
+    title: "Community garden volunteer",
+    description: "A real volunteer opportunity used only inside the automated test.",
+    jobType: "casual",
+    jobKind: "volunteer",
+  });
+  const bursary = createJob(seller, {
+    title: "Local study bursary",
+    description: "A real bursary listing used only inside the automated test.",
+    jobType: "graduate",
+    jobKind: "bursary",
+  });
+  publishJob(admin, volunteer);
+  publishJob(admin, bursary);
+  assert.equal(listJobs({ kind: "volunteer" }).some((item) => item.id === volunteer && item.job_kind === "volunteer"), true);
+  assert.equal(listJobs({ kind: "volunteer" }).some((item) => item.id === bursary), false);
+  assert.equal(listJobs({ kind: "bursary" }).some((item) => item.id === bursary && item.job_kind === "bursary"), true);
+  assert.equal(listJobs({ kind: "learnership" }).some((item) => item.id === near), true);
   const feed = briefingRss("http://localhost:3000");
   assert.match(feed, /<rss version="2.0">/);
   assert.match(feed, new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));

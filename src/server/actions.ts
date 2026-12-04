@@ -632,7 +632,13 @@ export async function jobAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    const id = createJob(user, { title: text(form, "title"), description: text(form, "description"), jobType: text(form, "jobType"), closing: text(form, "closing") || undefined });
+    const id = createJob(user, {
+      title: text(form, "title"),
+      description: text(form, "description"),
+      jobType: text(form, "jobType"),
+      jobKind: text(form, "jobKind") || undefined,
+      closing: text(form, "closing") || undefined,
+    });
     redirect(`/${locale}/admin?notice=pending&id=${id}`);
   } catch (error) {
     fail(locale, "/jobs/new", error);
@@ -1734,6 +1740,7 @@ export async function deskPublishAction(form: FormData): Promise<void> {
         title: text(form, "title"),
         description: text(form, "description"),
         jobType: text(form, "jobType") || "full-time",
+        jobKind: text(form, "jobKind") || undefined,
         closing: text(form, "closing") || undefined,
       }, { publish: true });
       redirect(`/${locale}/department/jobs?notice=published&id=${id}`);

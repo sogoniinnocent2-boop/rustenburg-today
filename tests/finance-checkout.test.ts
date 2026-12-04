@@ -4,13 +4,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, before, test } from "node:test";
 import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, verifyEmail, type SessionUser } from "../src/server/auth";
+import { createEvent, publishEvent } from "../src/server/city";
 import { createOrder, createProduct, moderateProduct } from "../src/server/commerce";
-import { get } from "../src/server/db";
+import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot, setFinanceFeeSettings } from "../src/server/finance";
 import { useTestDatabase } from "../src/server/init";
 import { paymentProviderStatus } from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
+import { addTicketType, createTicketOrder, releaseExpiredTicketHolds } from "../src/server/platform";
 import { putSetting, setting } from "../src/server/store";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt-finance-"));
@@ -76,6 +78,9 @@ test("financeSnapshot returns zeros for an empty ledger and requires admin.acces
   assert.equal(snap.refunds.processed.cents, 0);
   assert.equal(snap.unpaidOrders, 0);
   assert.equal(snap.unpaidTicketOrders, 0);
+  assert.equal(snap.abandonedTicketHolds, 0);
+  assert.equal(snap.abandonedOrders, 0);
+  assert.deepEqual(snap.expiringSubscriptions, []);
   assert.equal(snap.marketplaceCommissionBps, 0);
   assert.equal(snap.ticketServiceFeeBps, 0);
   assert.match(snap.marketplaceCommissionNote, /not configured as revenue until payouts exist/i);
@@ -84,6 +89,43 @@ test("financeSnapshot returns zeros for an empty ledger and requires admin.acces
   assert.equal(analytics.pageViews7Days, 0);
   assert.equal(analytics.pageViews30Days, 0);
   assert.deepEqual(analytics.last7Days, []);
+});
+
+test("financeSnapshot counts abandoned ticket holds and stale unpaid marketplace orders", () => {
+  grantRole(seller.id, "event_organiser");
+  grantRole(buyer.id, "ticket_buyer");
+  const refreshedSeller = loadUser(seller.id)!;
+  const refreshedBuyer = loadUser(buyer.id)!;
+
+  const product = createProduct(refreshedSeller, {
+    title: "Abandoned lamp",
+    description: "A test listing used only for abandoned-order finance counts.",
+    priceRands: "40.00",
+    condition: "used",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(refreshedBuyer, product.id, 1, "collection");
+  const stale = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
+  run("UPDATE marketplace_orders SET created_at = ? WHERE id = ?", stale, order.id);
+
+  const event = createEvent(refreshedSeller, {
+    title: "Abandoned hold night",
+    description: "A test event used only for abandoned ticket hold finance counts.",
+    category: "music",
+    start: "2026-12-20T18:00:00.000Z",
+  });
+  publishEvent(admin, event.id);
+  const ticketId = addTicketType(refreshedSeller, event.id, { name: "Hold", priceCents: 1200, capacity: 2 });
+  const parked = createTicketOrder(refreshedBuyer, ticketId, 1);
+  run("UPDATE ticket_orders SET created_at = ? WHERE id = ?", "2000-01-01T00:00:00.000Z", parked.id);
+  assert.equal(releaseExpiredTicketHolds() >= 1, true);
+
+  const snap = financeSnapshot(admin);
+  assert.equal(snap.abandonedOrders >= 1, true);
+  assert.equal(snap.abandonedTicketHolds >= 1, true);
+  assert.equal(snap.unpaidOrders >= 1, true);
+  // Leave no unpaid residue for later finance assertions in this file.
+  run("UPDATE marketplace_orders SET payment_status = 'cancelled', order_status = 'cancelled' WHERE id = ?", order.id);
 });
 
 test("admin can set marketplace_commission_bps and ticket_service_fee_bps", () => {

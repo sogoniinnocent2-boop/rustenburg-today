@@ -7,8 +7,8 @@ import { before, test } from "node:test";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
 import { createRecord } from "../src/server/city";
 import { registerBusiness } from "../src/server/commerce";
-import { activePlan, cancelPlan, familySlotLimit, featureDeal, hasEntitlement, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
-import { get } from "../src/server/db";
+import { activePlan, cancelPlan, expireDueSubscriptions, familySlotLimit, featureDeal, hasEntitlement, listExpiringSubscriptions, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
+import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { createDocument, solveSudoku, solveWord, dailyLetters } from "../src/server/studio";
 import { pendingHistoryNotes, submitHistoryNote } from "../src/server/heritage";
@@ -123,6 +123,68 @@ test("property featured listings need ownership and growth entitlement", () => {
   setPropertyFeatured(owner, listing, false);
   assert.equal(get<{ featured: number }>("SELECT featured FROM properties WHERE id = ?", listing)?.featured, 0);
   cancelPlan(owner);
+});
+
+test("sandbox subscription fulfilment sets period_end from billing_interval", () => {
+  if (activePlan(owner.id)) cancelPlan(owner);
+  putSetting("payment_mode", "sandbox");
+  const monthly = subscribe(owner, "starter", "monthly");
+  assert.equal(monthly.status, "unpaid");
+  assert.equal(monthly.billingInterval, "monthly");
+  pay(monthly.id, 9900, "sub-period-monthly");
+  const monthlyRow = get<{ status: string; period_end: string | null; paid_at: string | null }>(
+    "SELECT status, period_end, paid_at FROM business_subscriptions WHERE id = ?",
+    monthly.id,
+  );
+  assert.equal(monthlyRow?.status, "active");
+  assert.ok(monthlyRow?.period_end);
+  assert.ok(monthlyRow?.paid_at);
+  const monthlyEnd = Date.parse(monthlyRow!.period_end!);
+  const paidAt = Date.parse(monthlyRow!.paid_at!);
+  assert.ok(Number.isFinite(monthlyEnd) && Number.isFinite(paidAt));
+  const monthlyDays = (monthlyEnd - paidAt) / (24 * 60 * 60 * 1000);
+  assert.ok(monthlyDays >= 29.5 && monthlyDays <= 30.5);
+
+  cancelPlan(owner);
+  const annual = subscribe(owner, "starter", "annual");
+  assert.equal(annual.status, "unpaid");
+  pay(annual.id, 99000, "sub-period-annual");
+  const annualRow = get<{ status: string; period_end: string | null; paid_at: string | null }>(
+    "SELECT status, period_end, paid_at FROM business_subscriptions WHERE id = ?",
+    annual.id,
+  );
+  assert.equal(annualRow?.status, "active");
+  assert.ok(annualRow?.period_end);
+  const annualDays = (Date.parse(annualRow!.period_end!) - Date.parse(annualRow!.paid_at!)) / (24 * 60 * 60 * 1000);
+  assert.ok(annualDays >= 364.5 && annualDays <= 365.5);
+  cancelPlan(owner);
+  putSetting("payment_mode", "disabled");
+});
+
+test("expireDueSubscriptions marks past period_end as expired and listExpiringSubscriptions scopes upcoming", () => {
+  if (activePlan(owner.id)) cancelPlan(owner);
+  putSetting("payment_mode", "sandbox");
+  const billed = subscribe(owner, "starter", "monthly");
+  pay(billed.id, 9900, "sub-expire-due");
+  const soon = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString();
+  run("UPDATE business_subscriptions SET period_end = ? WHERE id = ?", soon, billed.id);
+  assert.equal(listExpiringSubscriptions(7).some((row) => row.id === billed.id), true);
+  assert.equal(listExpiringSubscriptions(1).some((row) => row.id === billed.id), false);
+
+  const past = new Date(Date.now() - 60_000).toISOString();
+  run("UPDATE business_subscriptions SET period_end = ? WHERE id = ?", past, billed.id);
+  assert.equal(expireDueSubscriptions(), 1);
+  assert.equal(get<{ status: string }>("SELECT status FROM business_subscriptions WHERE id = ?", billed.id)?.status, "expired");
+  assert.equal(activePlan(owner.id), null);
+  assert.equal(
+    get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND notification_type = 'subscription' AND title = 'Subscription expired'",
+      owner.id,
+    )?.c ?? 0,
+    1,
+  );
+  assert.equal(expireDueSubscriptions(), 0);
+  putSetting("payment_mode", "disabled");
 });
 
 test("familySlotLimit reads family_slots entitlement", () => {

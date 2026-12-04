@@ -805,6 +805,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   title TEXT NOT NULL,
   description TEXT NOT NULL,
   job_type TEXT NOT NULL,
+  job_kind TEXT NOT NULL DEFAULT 'job',
   salary_min_cents INTEGER,
   salary_max_cents INTEGER,
   currency TEXT NOT NULL DEFAULT 'ZAR',

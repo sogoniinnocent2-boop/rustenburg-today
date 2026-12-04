@@ -1,5 +1,6 @@
 import type { SessionUser } from "./auth";
 import { assertActive } from "./auth";
+import { notify } from "./alerts";
 import { all, get, newId, run } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
@@ -143,6 +144,58 @@ export function cancelPlan(user: SessionUser): void {
   const changed = run("UPDATE business_subscriptions SET status = 'cancelled', cancelled_at = ? WHERE user_id = ? AND status IN ('active', 'unpaid', 'preview')", new Date().toISOString(), user.id);
   if (!changed) throw new AppError(404, "No plan to cancel");
   audit(user.id, "plan.cancel", "user", user.id);
+}
+
+export type ExpiringSubscription = {
+  id: string;
+  user_id: string;
+  plan_code: string;
+  period_end: string;
+  billing_interval: string | null;
+  amount_cents: number;
+  status: string;
+};
+
+/** Mark active subscriptions whose period_end has passed as expired (never deletes rows). */
+export function expireDueSubscriptions(now = Date.now()): number {
+  ensureReady();
+  const stamp = new Date(now).toISOString();
+  const due = all<{ id: string; user_id: string; plan_code: string }>(
+    `SELECT id, user_id, plan_code FROM business_subscriptions
+     WHERE status = 'active' AND period_end IS NOT NULL AND period_end < ?`,
+    stamp,
+  );
+  let expired = 0;
+  for (const row of due) {
+    const changed = run("UPDATE business_subscriptions SET status = 'expired' WHERE id = ? AND status = 'active'", row.id);
+    if (!changed) continue;
+    expired += 1;
+    notify(
+      row.user_id,
+      "subscription",
+      "Subscription expired",
+      `Your ${row.plan_code} plan period ended. Renew from Plans — no charge is taken automatically.`,
+      "/plans",
+    );
+  }
+  return expired;
+}
+
+/** Active subscriptions with period_end falling within the next withinDays (inclusive of now). */
+export function listExpiringSubscriptions(withinDays: number): ExpiringSubscription[] {
+  ensureReady();
+  const days = Math.max(0, Math.floor(withinDays));
+  const now = Date.now();
+  const stamp = new Date(now).toISOString();
+  const until = new Date(now + days * 24 * 60 * 60 * 1000).toISOString();
+  return all<ExpiringSubscription>(
+    `SELECT id, user_id, plan_code, period_end, billing_interval, amount_cents, status
+     FROM business_subscriptions
+     WHERE status = 'active' AND period_end IS NOT NULL AND period_end >= ? AND period_end <= ?
+     ORDER BY period_end ASC`,
+    stamp,
+    until,
+  );
 }
 
 export function setPlanPrice(user: SessionUser, code: string, priceCents: number): void {

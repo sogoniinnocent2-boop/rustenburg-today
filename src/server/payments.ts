@@ -134,11 +134,22 @@ export function fulfilVerifiedPayment(
       );
       ticketOrderId = referenceId;
     } else if (referenceType === "subscription") {
-      const subscription = get<{ user_id: string; amount_cents: number; status: string }>("SELECT user_id, amount_cents, status FROM business_subscriptions WHERE id = ?", referenceId);
+      const subscription = get<{ user_id: string; amount_cents: number; status: string; billing_interval: string | null }>(
+        "SELECT user_id, amount_cents, status, billing_interval FROM business_subscriptions WHERE id = ?",
+        referenceId,
+      );
       if (!subscription) throw new AppError(404, "Subscription not found");
       if (subscription.status === "active") return;
       if (subscription.amount_cents !== amountCents) throw new AppError(409, "Amount does not match the subscription");
-      run("UPDATE business_subscriptions SET status = 'active', paid_at = ? WHERE id = ? AND status = 'unpaid'", stamp, referenceId);
+      const periodEnd = new Date(stamp);
+      if (subscription.billing_interval === "annual") periodEnd.setUTCDate(periodEnd.getUTCDate() + 365);
+      else periodEnd.setUTCDate(periodEnd.getUTCDate() + 30);
+      run(
+        "UPDATE business_subscriptions SET status = 'active', paid_at = ?, period_end = ? WHERE id = ? AND status = 'unpaid'",
+        stamp,
+        periodEnd.toISOString(),
+        referenceId,
+      );
       run(
         "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'subscription', ?, ?, ?, ?, 'ZAR', 'verified', ?, ?)",
         newId(),
