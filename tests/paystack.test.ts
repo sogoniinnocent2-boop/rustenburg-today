@@ -300,6 +300,51 @@ test("Paystack-Signature whsec_ verification rejects replay and prefers modern h
   assert.equal(get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", order.id)?.payment_status, "paid");
 });
 
+test("orders stay unpaid until a verified Paystack webhook — never invent paid", () => {
+  process.env.PAYMENT_PROVIDER = "paystack";
+  process.env.PAYSTACK_SECRET_KEY = "sk_test_unpaid";
+  putSetting("payment_mode", "sandbox");
+  const product = createProduct(seller, {
+    title: "Unpaid until verified kettle",
+    description: "Proves marketplace orders remain unpaid without a signed charge.success webhook.",
+    priceRands: "33.00",
+    condition: "used",
+    categorySlug: "electronics",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+  assert.equal(
+    get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", order.id)?.payment_status,
+    "unpaid",
+  );
+  assert.equal(
+    get<{ status: string }>(
+      "SELECT status FROM payments WHERE reference_id = ? AND provider = 'paystack' ORDER BY created_at DESC LIMIT 1",
+      order.id,
+    ),
+    undefined,
+  );
+  const forged = JSON.stringify({
+    event: "charge.success",
+    data: {
+      id: 101010,
+      reference: "rt_forged",
+      amount: 3300,
+      currency: "ZAR",
+      status: "success",
+      metadata: { reference_type: "order", reference_id: order.id, user_id: buyer.id },
+    },
+  });
+  assert.throws(
+    () => applyPaystackWebhook(forged, { legacySignature: "0".repeat(128) }),
+    (error: unknown) => error instanceof AppError && error.status === 401,
+  );
+  assert.equal(
+    get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", order.id)?.payment_status,
+    "unpaid",
+  );
+});
+
 test("verifyPaystackTransaction fulfils a successful mocked verify response", async () => {
   process.env.PAYMENT_PROVIDER = "paystack";
   process.env.PAYSTACK_SECRET_KEY = "sk_test_verify";

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeAppleCode } from "@/server/apple";
 import { ensureReady } from "@/server/init";
-import { acceptOAuthProfile } from "@/server/oauth";
+import { acceptOAuthProfile, parseOAuthCallbackState } from "@/server/oauth";
 
 export const runtime = "nodejs";
 
@@ -18,12 +18,12 @@ export async function GET(request: NextRequest) {
 }
 
 async function finish(request: NextRequest, state: string, code: string, error: string, userJson: string) {
-  const [localePart, nonce] = state.split(".");
-  const locale = localePart === "af" || localePart === "tn" ? localePart : "en";
+  const parsed = parseOAuthCallbackState(state);
+  const locale = parsed?.locale || "en";
   const back = (message: string) => NextResponse.redirect(new URL(`/${locale}/auth/sign-in?error=${encodeURIComponent(message)}`, request.url));
   if (error) return back("Apple sign-in was cancelled");
   const expected = request.cookies.get("rt_apple_state")?.value;
-  if (!nonce || !expected || nonce !== expected) return back("This Apple sign-in expired. Start again.");
+  if (!parsed?.nonce || !expected || parsed.nonce !== expected) return back("This Apple sign-in expired. Start again.");
   if (!code) return back("Apple did not return a sign-in code");
   try {
     const identity = await exchangeAppleCode(code);

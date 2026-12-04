@@ -1,105 +1,100 @@
-# Rustenburg Today — Owner launch handover
+# Owner launch handover — Wave 4 (Paystack / OAuth / Backups)
 
-**Company:** The Elite Crew (Pty) Ltd  
-**Site:** https://www.rustenburgtoday.co.za  
-**Where to set secrets:** Railway → production service → Variables  
-**Never commit secrets to GitHub or paste them into chat.**
+**Baseline:** `main@f45df6d` (pre–Wave 4)  
+**Rule:** Never paste secret values into chat, Git, or this file. Set secrets only in Railway (or a sealed ops vault).
 
-Software already treats missing credentials as safely disabled. After you set variables, redeploy or restart the service, then verify with the steps below (status endpoints never return secret values).
+Current production honesty (until owner secrets land):
+
+- `PAYMENT_PROVIDER=none` → checkout gated; orders/tickets/campaigns/subscriptions stay **unpaid** until a verified Paystack charge.
+- OAuth Google / Apple / Facebook buttons **hidden** while credentials are missing.
+- `BACKUP_S3_*` unset → directory offsite still required via `BACKUP_OFFSITE_DIR`; S3/R2 mirror is optional.
 
 ---
 
-## A. Paystack (required for live/sandbox charges)
+## §A. Paystack — exact env names
 
-| Variable | Secret? | Purpose |
+| Variable | Required | Notes |
 | --- | --- | --- |
-| `PAYMENT_PROVIDER` | no | Set to `paystack` |
-| `PAYMENT_MODE` | no | `sandbox` first; `live` only after sandbox proof |
-| `PAYSTACK_SECRET_KEY` | **yes** | Server charges + legacy webhook HMAC |
-| `PAYSTACK_WEBHOOK_SECRET` | **yes** | Modern `Paystack-Signature` (`whsec_…`) |
-| `PAYSTACK_PUBLIC_KEY` or `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` | public | Client/checkout public key |
+| `PAYMENT_PROVIDER` | yes | Must be `paystack` (not `none`) |
+| `PAYSTACK_SECRET_KEY` | yes | `sk_test_…` for sandbox / `sk_live_…` for live |
+| `PAYSTACK_PUBLIC_KEY` | recommended | Or `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY` |
+| `PAYSTACK_WEBHOOK_SECRET` | yes for modern webhooks | Dashboard `whsec_…` signing secret |
+| `PAYMENT_MODE` | recommended | `sandbox` or `live` (overrides admin desk `payment_mode`) |
+| `PAYSTACK_TRANSFERS_ENABLED` | leave unset | Keep off until owner authorises Transfer tests |
 
-**Obtain from:** Paystack Dashboard → Settings → API Keys & Webhooks.  
-**Webhook URL:** `https://www.rustenburgtoday.co.za/api/v1/payments/webhook`  
-**Callback:** existing `/api/v1/payments/callback` route (server verifies; browser redirect alone never marks paid).
+Also keep admin desk `payment_mode` = `sandbox` or `live` when `PAYMENT_MODE` is unset.
 
-**Verify without revealing secrets:**
-1. `GET /api/v1/payments/provider-status` → `enabled: true`, `mode: sandbox|live`, keys “configured” flags true.
-2. Admin → Payments readiness pills turn green.
-3. Create an unpaid ticket/cart order → Pay with Paystack → complete sandbox charge → order becomes paid only after webhook/verify.
-4. Replay the same webhook → no duplicate fulfilment.
+### Paystack URLs
 
-**Blocks public commercial launch?** Yes for paid tickets/marketplace/ads. Browse/register/editorial still work while disabled.
+- Webhook (POST, raw body): `{NEXT_PUBLIC_SITE_URL}/api/v1/payments/webhook`
+- Alias: `{NEXT_PUBLIC_SITE_URL}/api/v1/payments/webhook/paystack`
+- Browser callback: `{NEXT_PUBLIC_SITE_URL}/api/v1/payments/callback` → `/{locale}/payments/return` (verifies via API — never invents paid)
+
+### Verification steps (no secrets in output)
+
+1. `GET /api/v1/payments/provider-status` → `provider: "paystack"`, `enabled: true` only when secret + sandbox|live; response must contain **booleans only** (no `sk_` / `whsec_` values).
+2. Admin → Dashboard → **Payments readiness** pills match the same booleans; **PaymentGateNotice** on cart/plans/account explains gated vs sandbox/live honestly.
+3. Create an unpaid order → confirm `payment_status=unpaid` before any webhook.
+4. Sandbox charge → webhook or verify path → only then `paid` / `verified`. Duplicate webhook → `duplicate` (idempotent). Invalid signature → `401`.
+5. Transfer stays disabled (`transfersEnabled: false`) until explicitly authorised.
 
 ---
 
-## B. OAuth (Google / Apple / Facebook)
-
-| Provider | Variables (all secret except IDs) |
-| --- | --- |
-| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
-| Apple | `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` |
-| Facebook | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` |
-
-**Callback bases (exact paths already in app):**
-- `/api/auth/google/callback`
-- `/api/auth/apple/callback`
-- `/api/auth/facebook/callback`
-
-Prefix with `https://www.rustenburgtoday.co.za`.
-
-**Behaviour today:** Unconfigured providers are hidden on sign-in — never shown as working. Email/password remains available.
-
-**Verify:** Sign-in page only shows buttons for configured providers; complete one account link; logout/login; no secret leak in HTML.
-
-**Blocks launch?** No for public browse; yes if you market social login as available.
+## §B. OAuth — exact env names
 
 See also `docs/OAUTH_SETUP.md`.
 
----
-
-## C. Offsite backups
-
-Directory offsite (required for Admin “Backup” button success):
-
-| Variable | Purpose |
+| Variable | Provider |
 | --- | --- |
-| `BACKUP_OFFSITE_DIR` | Absolute path **outside** `/data` (and preferably another volume) |
-| `BACKUP_ALLOW_SAME_VOLUME` | Only `true` if you deliberately accept same-disk risk |
+| `NEXT_PUBLIC_SITE_URL` | all (callback base) |
+| `SESSION_SECRET` | sessions |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google |
+| `APPLE_CLIENT_ID` / `APPLE_TEAM_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY` | Apple (all four) |
+| `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` | Facebook |
 
-Optional S3/R2 mirror (after directory success):
+Callbacks:
 
-| Variable | Purpose |
-| --- | --- |
-| `BACKUP_S3_BUCKET` | Bucket name |
-| `BACKUP_S3_ACCESS_KEY` | Access key |
-| `BACKUP_S3_SECRET_KEY` | Secret key |
-| `BACKUP_S3_ENDPOINT` | e.g. R2 endpoint (omit for AWS) |
-| `BACKUP_S3_REGION` | e.g. `auto` or `us-east-1` |
-| `BACKUP_S3_PREFIX` | Optional prefix (default `rustenburg-backups/`) |
+- `{SITE}/api/auth/google/callback`
+- `{SITE}/api/auth/apple/callback`
+- `{SITE}/api/auth/facebook/callback`
 
-**Verify:** Admin → Backup status shows healthy + age; trigger Backup; confirm offsite file exists; run isolated restore tooling in a non-production folder (never restore over live `/data`).
+### Verification steps
 
-**Blocks launch?** Strongly recommended before public traffic; site can run but disaster recovery is incomplete without it.
+1. With vars unset → `/en/auth/sign-in` shows email/password only (no Google/Apple/Facebook buttons).
+2. Hitting `/api/auth/google` (etc.) redirects with “not configured”.
+3. After setting one provider’s vars → only that button appears; start sets httpOnly state cookie; forged/mismatched `state` is rejected.
+4. Live provider login remains **BLOCKED** until console credentials + provider approval exist — do not invent success in UI.
 
 ---
 
-## D. Editorial + department staffing
+## §C. Backups — exact env names
 
-| Need | Owner action |
-| --- | --- |
-| Homepage main story | Editor selects published original article via admin CMS / main editorial tools |
-| News, events, businesses, jobs, property, marketplace | Publish real records — empty states are honest until then |
-| 32 desks | Admin → Departments: create staff **or** “Assign all desks” to a trusted editor login |
-| Missing staff ≠ broken auth | Desks without editors simply cannot publish until assigned |
+| Variable | Required | Notes |
+| --- | --- | --- |
+| `BACKUP_OFFSITE_DIR` | yes for successful `npm run backup` | Directory **outside** `DATA_DIR` |
+| `BACKUP_ALLOW_SAME_VOLUME` | staging only | `true` only when no second disk exists |
+| `BACKUP_S3_ENDPOINT` | optional | e.g. R2 `https://<account>.r2.cloudflarestorage.com`; omit for AWS |
+| `BACKUP_S3_REGION` | optional | `auto` or `us-east-1` |
+| `BACKUP_S3_BUCKET` | for S3 mirror | Bucket name |
+| `BACKUP_S3_ACCESS_KEY` | for S3 mirror | Access key id |
+| `BACKUP_S3_SECRET_KEY` | for S3 mirror | Secret (never log) |
+| `BACKUP_S3_PREFIX` | optional | Default `rustenburg-backups/` |
+
+### Verification steps
+
+1. Admin → Dashboard → **Backup status** shows latest success/fail reason, age hours, offsite/S3 configured flags — **no** absolute paths or credentials.
+2. Ops: `npm run backup` then `npm run backup:check`.
+3. Isolated restore (never touches production `DATA_DIR`): `npm run backup:restore-test`  
+   Or: `npm run backup:restore-test -- path\to\offsite\rustenburg-….db`
+4. Confirm restore-test JSON has `touchedLiveDataDir: false` and `integrity: "ok"`.
 
 ---
 
-## E. Smoke checklist after configuring Railway
+## §D. Remaining owner blockers
 
-1. `GET /api/v1/health` → `database: ok`, user count unchanged.  
-2. `GET /api/v1/payments/provider-status` → matches expected mode.  
-3. `/en/auth/sign-in` → Welcome Back, animated logo, no secret strings.  
-4. `/en/my` `/en/cart` `/en/admin` → 307 to sign-in when logged out.  
-5. Sandbox payment journey (if Paystack set).  
-6. One department publish after staff assignment.
+1. Set Paystack Railway secrets + `PAYMENT_PROVIDER=paystack` + `PAYMENT_MODE=sandbox`, then run one sandbox charge.
+2. Set OAuth provider credentials (Google and/or Apple and/or Facebook) after console setup.
+3. Set `BACKUP_OFFSITE_DIR` (+ optional `BACKUP_S3_*`) on the backup runner / Railway ops path.
+4. Editorial content fill + remaining department staff accounts (provisioning UI ready).
+
+Parent agent deploys to Railway — this handover does **not** run `railway deploy`.

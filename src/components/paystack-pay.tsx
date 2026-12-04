@@ -15,13 +15,15 @@ export function PaymentGateNotice({ className = "" }: { className?: string }) {
 
   const missing: string[] = [];
   if (status.provider !== "paystack") missing.push("PAYMENT_PROVIDER=paystack");
-  if (!status.secretKeyConfigured) missing.push("PAYSTACK_SECRET_KEY");
-  if (!status.publicKeyConfigured) missing.push("PAYSTACK_PUBLIC_KEY (or NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY)");
-  if (status.mode !== "sandbox" && status.mode !== "live") {
-    missing.push("PAYMENT_MODE=sandbox|live (or admin desk payment_mode)");
-  }
-  if (!status.webhookSigningSecretConfigured) {
-    missing.push("PAYSTACK_WEBHOOK_SECRET (whsec_… — required for modern Paystack-Signature webhooks)");
+  if (status.provider === "paystack" || status.provider === "none" || !status.provider) {
+    if (!status.secretKeyConfigured) missing.push("PAYSTACK_SECRET_KEY");
+    if (!status.publicKeyConfigured) missing.push("PAYSTACK_PUBLIC_KEY (or NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY)");
+    if (status.mode !== "sandbox" && status.mode !== "live") {
+      missing.push("PAYMENT_MODE=sandbox|live (or admin desk payment_mode)");
+    }
+    if (!status.webhookSigningSecretConfigured) {
+      missing.push("PAYSTACK_WEBHOOK_SECRET (whsec_… — required for modern Paystack-Signature webhooks)");
+    }
   }
 
   return (

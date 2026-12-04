@@ -170,11 +170,13 @@ export function paymentModeSources(): {
 }
 
 function assertPaystackReady(): string {
+  // Honest gate: PAYMENT_PROVIDER + secret + sandbox|live — never enable on provider=none alone.
+  const status = paymentProviderStatus();
+  if (!status.enabled) {
+    throw new AppError(503, status.reason);
+  }
   const secret = paystackSecret();
   if (!secret) throw new AppError(503, "Paystack is not configured. Set PAYSTACK_SECRET_KEY before taking payments.");
-  if (paymentMode() === "disabled") {
-    throw new AppError(503, "Payment mode is disabled. An administrator must set payment_mode to sandbox or live.");
-  }
   return secret;
 }
 

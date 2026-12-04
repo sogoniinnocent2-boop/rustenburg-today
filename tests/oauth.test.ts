@@ -8,9 +8,13 @@ import { NextRequest } from "next/server";
 import { GET as aiGet } from "../src/app/api/v1/ai/route";
 import { GET as appleStart } from "../src/app/api/auth/apple/route";
 import { GET as facebookStart } from "../src/app/api/auth/facebook/route";
-import { readAppleIdentity, signEs256Jwt } from "../src/server/apple";
+import { GET as googleStart } from "../src/app/api/auth/google/route";
+import { GET as googleCallback } from "../src/app/api/auth/google/callback/route";
+import { appleConfigured, readAppleIdentity, signEs256Jwt } from "../src/server/apple";
 import { loadUser, registerAccount, verifyEmail } from "../src/server/auth";
 import { get } from "../src/server/db";
+import { facebookConfigured } from "../src/server/facebook";
+import { googleConfigured } from "../src/server/google";
 import { useTestDatabase } from "../src/server/init";
 import {
   acceptOAuthProfile,
@@ -18,6 +22,7 @@ import {
   completeOAuthLink,
   completeOAuthProfile,
   listOAuthProviders,
+  parseOAuthCallbackState,
   unlinkOAuthProvider,
 } from "../src/server/oauth";
 import { aiStatus } from "../src/server/ai";
@@ -25,6 +30,8 @@ import { AppError } from "../src/server/errors";
 
 before(() => {
   useTestDatabase(fs.mkdtempSync(path.join(os.tmpdir(), "rt-oauth-")));
+  delete process.env.GOOGLE_CLIENT_ID;
+  delete process.env.GOOGLE_CLIENT_SECRET;
   delete process.env.APPLE_CLIENT_ID;
   delete process.env.APPLE_TEAM_ID;
   delete process.env.APPLE_KEY_ID;
@@ -35,14 +42,38 @@ before(() => {
   delete process.env.AI_API_KEY;
 });
 
-test("apple and facebook sign-in stay closed until credentials exist", async () => {
+test("google apple and facebook stay closed and hide when unconfigured", async () => {
+  assert.equal(googleConfigured(), false);
+  assert.equal(appleConfigured(), false);
+  assert.equal(facebookConfigured(), false);
+  const google = await googleStart(new NextRequest("http://127.0.0.1:3000/api/auth/google?locale=en"));
   const apple = await appleStart(new NextRequest("http://127.0.0.1:3000/api/auth/apple?locale=en"));
   const facebook = await facebookStart(new NextRequest("http://127.0.0.1:3000/api/auth/facebook?locale=tn"));
+  assert.equal(google.status, 307);
+  assert.match(decodeURIComponent(google.headers.get("location") || ""), /Google sign-in is not configured/);
   assert.equal(apple.status, 307);
   assert.match(decodeURIComponent(apple.headers.get("location") || ""), /Apple sign-in is not configured/);
   assert.equal(facebook.status, 307);
   assert.match(facebook.headers.get("location") || "", /\/tn\/auth\/sign-in/);
   assert.match(decodeURIComponent(facebook.headers.get("location") || ""), /Facebook sign-in is not configured/);
+});
+
+test("OAuth callback state parsing rejects blank multi-dot and mismatched cookie nonce", async () => {
+  assert.equal(parseOAuthCallbackState(""), null);
+  assert.equal(parseOAuthCallbackState("en"), null);
+  assert.equal(parseOAuthCallbackState("en."), null);
+  assert.equal(parseOAuthCallbackState(".nonce"), null);
+  assert.equal(parseOAuthCallbackState("en.bad.extra"), null);
+  assert.deepEqual(parseOAuthCallbackState("tn.abc123"), { locale: "tn", nonce: "abc123" });
+  assert.deepEqual(parseOAuthCallbackState("xx.onlynonce"), { locale: "en", nonce: "onlynonce" });
+
+  const mismatched = await googleCallback(
+    new NextRequest("http://127.0.0.1:3000/api/auth/google/callback?state=en.forged&code=x", {
+      headers: { cookie: "rt_google_state=real-nonce" },
+    }),
+  );
+  assert.equal(mismatched.status, 307);
+  assert.match(decodeURIComponent(mismatched.headers.get("location") || ""), /expired/i);
 });
 
 test("an Apple identity token is accepted only with a matching signature", () => {

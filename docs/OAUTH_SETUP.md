@@ -1,24 +1,38 @@
-# Google and Facebook sign-in setup
+# Google, Apple, and Facebook sign-in setup
 
 Rustenburg Today uses server-side OAuth. Provider buttons are hidden until credentials exist (`googleConfigured` / `appleConfigured` / `facebookConfigured`). Never put client secrets in frontend code or Git.
 
-## Shared application settings
+## Exact environment variable names
 
-Set these in the hosting environment (and locally in `.env`):
+Set these in the hosting environment (Railway) and locally in `.env`. Names must match exactly:
 
-| Variable | Purpose |
+| Variable | Required for | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | all providers | Public site origin, e.g. `https://rustenburg.today` (no trailing slash) |
+| `SESSION_SECRET` | sessions | Long random string for signed cookies |
+| `GOOGLE_CLIENT_ID` | Google | OAuth client id |
+| `GOOGLE_CLIENT_SECRET` | Google | OAuth client secret |
+| `APPLE_CLIENT_ID` | Apple | Services ID / client id |
+| `APPLE_TEAM_ID` | Apple | Apple Developer Team ID |
+| `APPLE_KEY_ID` | Apple | Key id for the Sign in with Apple private key |
+| `APPLE_PRIVATE_KEY` | Apple | `.p8` private key contents; write newlines as `\n` in env |
+| `FACEBOOK_APP_ID` | Facebook | Meta app id |
+| `FACEBOOK_APP_SECRET` | Facebook | Meta app secret |
+
+Optional overrides (defaults derive from `NEXT_PUBLIC_SITE_URL`):
+
+| Variable | Default |
 | --- | --- |
-| `NEXT_PUBLIC_SITE_URL` | Public site origin, e.g. `https://rustenburg.today` |
-| `SESSION_SECRET` | Long random string for signed cookies |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth client |
-| `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET` | Meta Facebook Login app |
+| `GOOGLE_CALLBACK_URL` | `{SITE}/api/auth/google/callback` |
+| `FACEBOOK_CALLBACK_URL` | `{SITE}/api/auth/facebook/callback` |
 
-Callback URLs are derived from `NEXT_PUBLIC_SITE_URL`:
+Callback URLs (register these in each provider console):
 
 - Google: `{SITE}/api/auth/google/callback`
+- Apple: `{SITE}/api/auth/apple/callback`
 - Facebook: `{SITE}/api/auth/facebook/callback`
 
-Local development defaults to `http://localhost:3000`.
+Local development defaults to `http://localhost:3000` when `NEXT_PUBLIC_SITE_URL` is unset.
 
 ## Google Cloud Console
 
@@ -26,21 +40,35 @@ Local development defaults to `http://localhost:3000`.
 2. Add authorised JavaScript origins: the production origin and `http://localhost:3000` for local work.
 3. Add authorised redirect URIs for both environments using the Google callback path above.
 4. Enable the OpenID Connect scopes used by the app: `openid`, `email`, `profile`.
-5. Copy the client id and secret into the environment variables. Do not commit them.
+5. Copy the client id and secret into `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`. Do not commit them.
 6. Publish the OAuth consent screen when moving beyond test users. Google may require verification for production use of sensitive scopes.
+
+## Apple Developer (Sign in with Apple)
+
+1. Create an App ID with Sign in with Apple enabled, plus a Services ID used as `APPLE_CLIENT_ID`.
+2. Register the Apple callback URL as the return URL for that Services ID.
+3. Create a Sign in with Apple key; note `APPLE_KEY_ID` and download the `.p8` file.
+4. Set `APPLE_TEAM_ID`, `APPLE_KEY_ID`, and `APPLE_PRIVATE_KEY` (paste `.p8` with `\n` for newlines).
+5. Apple buttons stay hidden until all four Apple variables are present.
 
 ## Meta Developer Console (Facebook Login)
 
 1. Create a Meta app and add the Facebook Login product.
 2. Set Valid OAuth Redirect URIs to the Facebook callback paths for production and local.
 3. Request `email` and `public_profile`. Facebook may omit email; the app then asks the person to enter an email during account finish.
-4. Copy App ID and App Secret into the environment variables.
+4. Copy App ID and App Secret into `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET`.
 5. Complete Meta app review / business verification before public production login if Meta requires it for your use case.
 6. Publish a privacy policy and terms URL that Meta can reach.
 
+## Callback / state hardening
+
+- Start routes set an httpOnly cookie (`rt_google_state` / `rt_apple_state` / `rt_facebook_state`) with a random nonce.
+- Provider `state` is `locale.nonce`. Callbacks reject blank, multi-dot, or cookie-mismatched state.
+- Linking uses a short-lived signed `rt_oauth_link` ticket after password confirmation.
+
 ## Account behaviour
 
-- New Google or Facebook sign-in creates one Rustenburg Today account, then sends the person to finish date of birth and terms (`/auth/google-profile`).
+- New Google, Apple, or Facebook sign-in creates one Rustenburg Today account, then sends the person to finish date of birth and terms (`/auth/google-profile`).
 - Existing provider subject logs the person back into the same account.
 - Matching email alone never merges accounts. The person must sign in with a password and link the provider from **Account → Security**.
 - Linking requires password confirmation, then the real provider consent screen.

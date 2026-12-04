@@ -153,9 +153,15 @@ export function latestBackupStatus(): { ok: boolean; reason: string; ageHours: n
   return { ok: true, reason: "current", ageHours, offsiteDb: latest.offsiteDb, bytes: stat.size };
 }
 
-/** Admin-safe status — never includes secret values or absolute credential material. */
+/** Admin-safe status — never includes secret values, access keys, or absolute filesystem paths. */
 export function backupPlatformStatus(): {
-  latest: ReturnType<typeof latestBackupStatus>;
+  latest: {
+    ok: boolean;
+    reason: string;
+    ageHours: number | null;
+    bytes: number;
+    hasOffsiteArtifact: boolean;
+  };
   offsiteDirConfigured: boolean;
   s3Configured: boolean;
   s3BucketNamed: boolean;
@@ -177,7 +183,13 @@ export function backupPlatformStatus(): {
     }
   }
   return {
-    latest,
+    latest: {
+      ok: latest.ok,
+      reason: latest.reason,
+      ageHours: latest.ageHours,
+      bytes: latest.bytes,
+      hasOffsiteArtifact: Boolean(latest.offsiteDb),
+    },
     offsiteDirConfigured: Boolean(process.env.BACKUP_OFFSITE_DIR?.trim()),
     s3Configured: Boolean(s3),
     s3BucketNamed: Boolean(process.env.BACKUP_S3_BUCKET?.trim()),

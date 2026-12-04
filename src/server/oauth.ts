@@ -17,6 +17,21 @@ export type OAuthProfile = {
   name: string;
 };
 
+/**
+ * Parse provider callback `state` (`locale.nonce`). Rejects empty / multi-dot / blank nonce.
+ * Unknown locale parts fall back to `en` (matches prior callback behaviour).
+ */
+export function parseOAuthCallbackState(state: string): { locale: string; nonce: string } | null {
+  const raw = (state || "").trim();
+  const i = raw.indexOf(".");
+  if (i <= 0 || i === raw.length - 1) return null;
+  const localePart = raw.slice(0, i);
+  const nonce = raw.slice(i + 1);
+  if (!nonce || nonce.includes(".")) return null;
+  const locale = localePart === "af" || localePart === "tn" ? localePart : "en";
+  return { locale, nonce };
+}
+
 export function acceptOAuthProfile(
   provider: OAuthProvider,
   profile: OAuthProfile,

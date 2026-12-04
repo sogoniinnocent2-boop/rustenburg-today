@@ -30,15 +30,19 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Paystack code + safe-disabled | TESTED | Existing paystack suite; live charges BLOCKED on Railway secrets |
-| OAuth gated + account linking | TESTED | `tests/oauth.test.ts`; credentials BLOCKED |
-| Backup status + isolated restore | TESTED | `backupPlatformStatus`, `restoreBackupIsolated`, admin panel; `BACKUP_*` BLOCKED |
+| Paystack initialize / webhook / idempotency | TESTED | `assertPaystackReady` uses `paymentProviderStatus().enabled`; invalid sig 401; duplicate idempotent; unpaid-until-verified test; live charge BLOCKED on Railway secrets |
+| PaymentGateNotice + provider-status | DONE | Honest gated/enabled copy; `GET /api/v1/payments/provider-status` booleans only |
+| OAuth hide unconfigured + state/callback | TESTED | `parseOAuthCallbackState`; providers hidden; `tests/oauth.test.ts`; live login BLOCKED |
+| OAuth env docs | DONE | `docs/OAUTH_SETUP.md` exact names (Google / Apple / Facebook) |
+| Backup status (admin, no secrets) | DONE | Dashboard Backup status via `backupPlatformStatus()` (no paths/keys) |
+| Isolated restore-test | DONE | `restoreBackupIsolated` + `npm run backup:restore-test` — never touches prod `DATA_DIR` |
 | Optional S3 mirror after directory backup | DONE | `backupAction` uploads when `BACKUP_S3_*` set |
+| Backup tests | TESTED | `tests/operations.test.ts` (status sanitize + isolate + refuse live DB) |
 | Admin finance honesty | DONE | Verified `payments.status='verified'` sum only |
 | Editorial readiness probe | DONE | `docs/EDITORIAL_READINESS.md` + `scripts/editorial-readiness.mjs` |
-| Owner handover | DONE | `OWNER_LAUNCH_HANDOVER.md` |
+| Owner handover | DONE | `OWNER_LAUNCH_HANDOVER.md` (Paystack / OAuth / BACKUP_S3 env names + verification) |
 | 32-desk isolation | TESTED | Prior department suite (manageableSections=32) |
-| Production Wave 4 deploy | TODO | After tests + push |
+| Production Wave 4 deploy | TODO | Parent deploys after push (this wave does not `railway deploy`) |
 
 ## Owner blockers (launch dependencies)
 

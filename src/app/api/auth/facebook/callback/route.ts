@@ -1,21 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeFacebookCode } from "@/server/facebook";
 import { ensureReady } from "@/server/init";
-import { acceptOAuthProfile, completeOAuthLink } from "@/server/oauth";
+import { acceptOAuthProfile, completeOAuthLink, parseOAuthCallbackState } from "@/server/oauth";
 
 export const runtime = "nodejs";
 
 export async function GET(request: NextRequest) {
   ensureReady();
   const url = new URL(request.url);
-  const state = url.searchParams.get("state") || "";
-  const [localePart, nonce] = state.split(".");
-  const locale = localePart === "af" || localePart === "tn" ? localePart : "en";
+  const parsed = parseOAuthCallbackState(url.searchParams.get("state") || "");
+  const locale = parsed?.locale || "en";
   const back = (message: string, path = `/auth/sign-in`) =>
     NextResponse.redirect(new URL(`/${locale}${path}?error=${encodeURIComponent(message)}`, request.url));
   if (url.searchParams.get("error")) return back("Facebook sign-in was cancelled");
   const expected = request.cookies.get("rt_facebook_state")?.value;
-  if (!nonce || !expected || nonce !== expected) return back("This Facebook sign-in expired. Start again.");
+  if (!parsed?.nonce || !expected || parsed.nonce !== expected) return back("This Facebook sign-in expired. Start again.");
   const code = url.searchParams.get("code");
   if (!code) return back("Facebook did not return a sign-in code");
   try {
