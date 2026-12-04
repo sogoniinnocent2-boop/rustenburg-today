@@ -10,7 +10,7 @@ test("About page states The Elite Crew (Pty) Ltd founding attribution exactly", 
   assert.match(page, /FOUNDER_ATTRIBUTION/);
   assert.match(page, /data-testid="founder-attribution"/);
   assert.doesNotMatch(page, /Elite Go/i);
-  assert.match(page, /from "@/lib\/founder-attribution"/);
+  assert.ok(page.includes('from "@/lib/founder-attribution"'));
   assert.match(FOUNDER_ATTRIBUTION, /The Elite Crew \(Pty\) Ltd/);
 });
 
