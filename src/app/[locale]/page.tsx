@@ -102,54 +102,6 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         <p className="edition-bar"><span>{t(locale, "home.editionBar")} · {editionDate}</span><span>{t(locale, "home.independent")}</span></p>
       </section>
 
-      <section className="home-surface reveal">
-        <div>
-          <SectionHeading title={t(locale, "home.inView")} summary={t(locale, "home.inViewNote")} className="home-section-head" titleClassName="text-4xl" />
-          <ViewRail cards={heroScenes} locale={locale} />
-        </div>
-        {slides.length ? <TopFive stories={slides} title={edition.editorial ? t(locale, "home.topStories") : t(locale, "home.latestWires")} /> : (
-          <p className="home-empty text-sm">{t(locale, "home.noTop")}</p>
-        )}
-      </section>
-
-      <section className="surface-news home-pad reveal">
-        <div className="home-section-head">
-          <h2 className="font-serif text-4xl text-forest dark:text-cloud">{t(locale, "home.latestNews")}</h2>
-          <Link className="text-sm font-semibold text-emerald" href={localePath(locale, "/news")}>{t(locale, "home.openNewsroom")}</Link>
-        </div>
-        <div className="news-spread">
-          {lead ? (
-            <a className="news-lead lift" href={lead.href}>
-              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E7D7B1]">{lead.category} · {lead.source}</p>
-              <p className="mt-3 font-serif text-4xl leading-tight text-white md:text-5xl">{lead.headline}</p>
-              <p className="mt-4 text-sm text-[#DCE2EA]">{lead.published ? lead.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")} · {t(locale, "home.openOriginal")}</p>
-            </a>
-          ) : <p className="news-lead text-sm">{t(locale, "home.waitingFeed")}</p>}
-          <ul className="news-side">
-            {rest.slice(0, 3).map((item) => (
-              <li key={item.key}>
-                <a className="news-row lift" href={item.href}>
-                  <span className="news-kicker">{item.category}</span>
-                  <span className="font-serif text-xl leading-snug">{item.headline}</span>
-                  <span className="text-xs text-[#5e6b7c]">{item.source} · {item.published ? item.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="range-band reveal">
-        <img src={heroScenes[0].src} alt="" />
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#DCE2EA]">{t(locale, "home.rangeKicker")}</p>
-          <h2 className="mt-2 font-serif text-4xl text-white md:text-5xl">{t(locale, "home.rangeTitle")}</h2>
-          <p className="mt-3 max-w-xl text-[#F4F6F9]">{t(locale, "home.rangeBody")}</p>
-          {edition.local.length ? <ul className="mt-4 space-y-2">{edition.local.map((item) => <li key={item.key}><a className="font-semibold text-white" href={item.href}>{item.headline}</a></li>)}</ul> : <p className="mt-3 text-sm text-[#DCE2EA]">{t(locale, "home.noLocal")}</p>}
-          <Link className="cine-chip mt-4 inline-flex" href={localePath(locale, "/history/rustenburg")}>{t(locale, "home.readStory")}</Link>
-        </div>
-      </section>
-
       <section className="surface-commerce home-pad section-stage reveal">
         <SectionHeading title={t(locale, "home.cityTrade")} summary={t(locale, "home.cityTradeNote")} className="home-section-head" />
         <div className="home-trade home-spotlight-grid">
@@ -323,6 +275,54 @@ export default async function HomePage({ params, searchParams }: { params: Promi
               />
             )}
           </article>
+        </div>
+      </section>
+
+      <section className="home-surface reveal">
+        <div>
+          <SectionHeading title={t(locale, "home.inView")} summary={t(locale, "home.inViewNote")} className="home-section-head" titleClassName="text-4xl" />
+          <ViewRail cards={heroScenes} locale={locale} />
+        </div>
+        {slides.length ? <TopFive stories={slides} title={edition.editorial ? t(locale, "home.topStories") : t(locale, "home.latestWires")} /> : (
+          <p className="home-empty text-sm">{t(locale, "home.noTop")}</p>
+        )}
+      </section>
+
+      <section className="surface-news home-pad reveal">
+        <div className="home-section-head">
+          <h2 className="font-serif text-4xl text-forest dark:text-cloud">{t(locale, "home.latestNews")}</h2>
+          <Link className="text-sm font-semibold text-emerald" href={localePath(locale, "/news")}>{t(locale, "home.openNewsroom")}</Link>
+        </div>
+        <div className="news-spread">
+          {lead ? (
+            <a className="news-lead lift" href={lead.href}>
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E7D7B1]">{lead.category} · {lead.source}</p>
+              <p className="mt-3 font-serif text-4xl leading-tight text-white md:text-5xl">{lead.headline}</p>
+              <p className="mt-4 text-sm text-[#DCE2EA]">{lead.published ? lead.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")} · {t(locale, "home.openOriginal")}</p>
+            </a>
+          ) : <p className="news-lead text-sm">{t(locale, "home.waitingFeed")}</p>}
+          <ul className="news-side">
+            {rest.slice(0, 3).map((item) => (
+              <li key={item.key}>
+                <a className="news-row lift" href={item.href}>
+                  <span className="news-kicker">{item.category}</span>
+                  <span className="font-serif text-xl leading-snug">{item.headline}</span>
+                  <span className="text-xs text-[#5e6b7c]">{item.source} · {item.published ? item.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="range-band reveal">
+        <img src={heroScenes[0].src} alt="" />
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#DCE2EA]">{t(locale, "home.rangeKicker")}</p>
+          <h2 className="mt-2 font-serif text-4xl text-white md:text-5xl">{t(locale, "home.rangeTitle")}</h2>
+          <p className="mt-3 max-w-xl text-[#F4F6F9]">{t(locale, "home.rangeBody")}</p>
+          {edition.local.length ? <ul className="mt-4 space-y-2">{edition.local.map((item) => <li key={item.key}><a className="font-semibold text-white" href={item.href}>{item.headline}</a></li>)}</ul> : <p className="mt-3 text-sm text-[#DCE2EA]">{t(locale, "home.noLocal")}</p>}
+          <Link className="cine-chip mt-4 inline-flex" href={localePath(locale, "/history/rustenburg")}>{t(locale, "home.readStory")}</Link>
         </div>
       </section>
 
