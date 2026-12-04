@@ -2,9 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
 import { Money, Notice, PageIntro, button } from "@/components/chrome";
+import { listCart } from "@/server/commerce";
+import { listApplications } from "@/server/city";
 import { listMyPayoutObligations } from "@/server/payments";
+import { listJobAlerts, listMyViewingRequests } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
+import { get } from "@/server/db";
 
 export default async function MyRustenburgPage({
   params,
@@ -21,6 +25,16 @@ export default async function MyRustenburgPage({
 
   const payouts = listMyPayoutObligations(user.id, 8);
   const owedNet = payouts.filter((row) => row.status === "owed").reduce((sum, row) => sum + row.net_cents, 0);
+  const cartLines = listCart(user.id).length;
+  const unpaidOrders = Number(
+    get<{ count: number }>(
+      "SELECT COUNT(*) as count FROM marketplace_orders WHERE buyer_id = ? AND payment_status = 'unpaid'",
+      user.id,
+    )?.count ?? 0,
+  );
+  const applications = listApplications(user.id).length;
+  const jobAlerts = listJobAlerts(user.id).filter((row) => row.enabled).length;
+  const myViewings = listMyViewingRequests(user.id, 5);
 
   const links: Array<{ href: string; label: string; hint: string }> = [
     { href: "/account/profile", label: "Profile", hint: "Name, photo and visibility" },
@@ -49,6 +63,35 @@ export default async function MyRustenburgPage({
         summary={`Signed in as ${user.displayName}. Open only the tools on your account — this page does not replace the public homepage.`}
       />
       <Notice error={query.error} notice={query.notice} />
+      <section className="glass-card grid gap-3 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <p>
+          Cart lines: <strong>{cartLines}</strong>
+        </p>
+        <p>
+          Unpaid orders: <strong>{unpaidOrders}</strong>
+        </p>
+        <p>
+          Job applications: <strong>{applications}</strong>
+        </p>
+        <p>
+          Active job alerts: <strong>{jobAlerts}</strong>
+        </p>
+      </section>
+      {myViewings.length ? (
+        <section className="glass-card space-y-2 p-4">
+          <h2 className="font-serif text-2xl">Your viewing requests</h2>
+          <ul className="space-y-1 text-sm">
+            {myViewings.map((row) => (
+              <li key={row.id}>
+                {row.property_title} · {row.status} · {row.requested_for}
+              </li>
+            ))}
+          </ul>
+          <Link className="font-semibold" href={localePath(locale, "/property")}>
+            Browse property
+          </Link>
+        </section>
+      ) : null}
       {payouts.length ? (
         <section className="glass-card space-y-2 p-4">
           <h2 className="font-serif text-2xl">Seller / organiser payouts</h2>

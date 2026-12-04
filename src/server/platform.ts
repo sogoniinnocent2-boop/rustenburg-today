@@ -2,6 +2,7 @@ import { randomToken } from "./crypto";
 import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
+import { notify } from "./alerts";
 import { requirePermission } from "./permissions";
 import { audit } from "./store";
 import type { SessionUser } from "./auth";
@@ -573,6 +574,36 @@ export function listJobAlerts(userId: string): Array<{ id: string; query: string
   );
 }
 
+export function disableJobAlert(user: SessionUser, alertId: string): void {
+  ensureReady();
+  assertActive(user);
+  const changed = run("UPDATE job_alerts SET enabled = 0 WHERE id = ? AND user_id = ?", alertId, user.id);
+  if (!changed) throw new AppError(404, "Job alert not found");
+  audit(user.id, "job.alert.disable", "job_alert", alertId);
+}
+
+/**
+ * Notify users whose enabled keyword alerts match a newly published job.
+ * Matching is case-insensitive substring against title + description (no invented ranking).
+ */
+export function notifyMatchingJobAlerts(jobId: string, title: string, description: string): number {
+  ensureReady();
+  const haystack = `${title} ${description}`.toLowerCase();
+  const alerts = all<{ id: string; user_id: string; keywords: string }>(
+    "SELECT id, user_id, keywords FROM job_alerts WHERE enabled = 1",
+  );
+  let sent = 0;
+  for (const alert of alerts) {
+    const needle = alert.keywords.trim().toLowerCase();
+    if (needle.length < 2) continue;
+    if (!haystack.includes(needle)) continue;
+    if (alert.user_id === get<{ employer_id: string }>("SELECT employer_id FROM jobs WHERE id = ?", jobId)?.employer_id) continue;
+    notify(alert.user_id, "jobs", `Job match: ${title.slice(0, 80)}`, `Your alert “${alert.keywords}” matched a new vacancy.`, `/jobs/${jobId}`);
+    sent += 1;
+  }
+  return sent;
+}
+
 const HOLD_MS = 15 * 60 * 1000;
 
 export function quoteTicket(ticketId: string, quantity: number): { unitCents: number; quantity: number; subtotalCents: number; feeCents: number; totalCents: number } {
@@ -681,21 +712,136 @@ export function issueComplimentary(user: SessionUser, ticketId: string, quantity
 export function requestViewing(user: SessionUser, propertyId: string, when: string, note: string): string {
   ensureReady();
   assertActive(user);
-  if (!get("SELECT id FROM properties WHERE id = ? AND status = 'published'", propertyId)) throw new AppError(404, "Property not found");
+  const property = get<{ id: string; owner_id: string; title: string }>(
+    "SELECT id, owner_id, title FROM properties WHERE id = ? AND status = 'published' AND deleted_at IS NULL",
+    propertyId,
+  );
+  if (!property) throw new AppError(404, "Property not found");
   if (!when.trim()) throw new AppError(400, "Choose a viewing time");
   const id = newId();
-  run("INSERT INTO viewing_requests (id, property_id, requester_id, requested_for, note, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)", id, propertyId, user.id, when, note.trim().slice(0, 500), new Date().toISOString());
-  audit(user.id, "property.viewing", "property", propertyId);
+  const stamp = new Date().toISOString();
+  run(
+    "INSERT INTO viewing_requests (id, property_id, requester_id, requested_for, note, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)",
+    id,
+    propertyId,
+    user.id,
+    when,
+    note.trim().slice(0, 500),
+    stamp,
+  );
+  if (property.owner_id !== user.id) {
+    notify(
+      property.owner_id,
+      "property",
+      `Viewing request: ${property.title.slice(0, 80)}`,
+      `${user.displayName} asked to view on ${when.trim()}.`,
+      `/account/listings`,
+    );
+  }
+  audit(user.id, "property.viewing", "property", propertyId, { viewingId: id });
   return id;
+}
+
+export function listOwnerViewingRequests(ownerId: string, limit = 40): Array<{
+  id: string;
+  property_id: string;
+  property_title: string;
+  requester_id: string;
+  requested_for: string;
+  note: string | null;
+  status: string;
+  created_at: string;
+}> {
+  ensureReady();
+  return all(
+    `SELECT v.id, v.property_id, p.title as property_title, v.requester_id, v.requested_for, v.note, v.status, v.created_at
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE p.owner_id = ? AND p.deleted_at IS NULL
+     ORDER BY v.created_at DESC
+     LIMIT ?`,
+    ownerId,
+    Math.min(Math.max(limit, 1), 100),
+  );
+}
+
+export function listMyViewingRequests(userId: string, limit = 20): Array<{
+  id: string;
+  property_id: string;
+  property_title: string;
+  requested_for: string;
+  status: string;
+  created_at: string;
+}> {
+  ensureReady();
+  return all(
+    `SELECT v.id, v.property_id, p.title as property_title, v.requested_for, v.status, v.created_at
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE v.requester_id = ?
+     ORDER BY v.created_at DESC
+     LIMIT ?`,
+    userId,
+    Math.min(Math.max(limit, 1), 100),
+  );
+}
+
+export function respondToViewingRequest(user: SessionUser, viewingId: string, status: "scheduled" | "declined"): void {
+  ensureReady();
+  assertActive(user);
+  const row = get<{ id: string; property_id: string; requester_id: string; owner_id: string; title: string; status: string }>(
+    `SELECT v.id, v.property_id, v.requester_id, v.status, p.owner_id, p.title
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE v.id = ? AND p.deleted_at IS NULL`,
+    viewingId,
+  );
+  if (!row) throw new AppError(404, "Viewing request not found");
+  if (row.owner_id !== user.id && !user.roles.includes("administrator")) {
+    throw new AppError(403, "Only the property owner can respond to a viewing request");
+  }
+  if (row.status !== "requested" && row.status !== "scheduled") {
+    throw new AppError(409, "This viewing request can no longer be updated");
+  }
+  run("UPDATE viewing_requests SET status = ? WHERE id = ?", status, viewingId);
+  notify(
+    row.requester_id,
+    "property",
+    `Viewing ${status}: ${row.title.slice(0, 80)}`,
+    status === "scheduled" ? "The agent marked your viewing as scheduled." : "The agent declined this viewing request.",
+    `/property`,
+  );
+  audit(user.id, `property.viewing.${status}`, "viewing_request", viewingId);
 }
 
 export function requestAccommodation(user: SessionUser, propertyId: string, arrive: string, depart: string): string {
   ensureReady();
   assertActive(user);
-  if (!get("SELECT id FROM properties WHERE id = ? AND status = 'published'", propertyId)) throw new AppError(404, "Property not found");
+  const property = get<{ id: string; owner_id: string; title: string }>(
+    "SELECT id, owner_id, title FROM properties WHERE id = ? AND status = 'published' AND deleted_at IS NULL",
+    propertyId,
+  );
+  if (!property) throw new AppError(404, "Property not found");
   if (!arrive || !depart || depart < arrive) throw new AppError(400, "Enter an arrival and a later departure");
   const id = newId();
-  run("INSERT INTO accommodation_requests (id, property_id, requester_id, arrive_on, depart_on, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)", id, propertyId, user.id, arrive, depart, new Date().toISOString());
-  audit(user.id, "property.stay.request", "property", propertyId);
+  run(
+    "INSERT INTO accommodation_requests (id, property_id, requester_id, arrive_on, depart_on, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)",
+    id,
+    propertyId,
+    user.id,
+    arrive,
+    depart,
+    new Date().toISOString(),
+  );
+  if (property.owner_id !== user.id) {
+    notify(
+      property.owner_id,
+      "property",
+      `Stay request: ${property.title.slice(0, 80)}`,
+      `${user.displayName} asked to stay ${arrive} → ${depart}.`,
+      `/account/listings`,
+    );
+  }
+  audit(user.id, "property.stay.request", "property", propertyId, { stayId: id });
   return id;
 }

@@ -21,7 +21,20 @@ import { aiStatus } from "@/server/ai";
 import { paymentProviderStatus } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 import { currentUser } from "@/server/session";
+import { logPageView } from "@/server/store";
 import { MapView } from "@/components/map-view";
+
+const ANALYTICS_SECTIONS = new Set([
+  "jobs",
+  "marketplace",
+  "property",
+  "community",
+  "business",
+  "tickets",
+  "schools",
+  "education",
+  "news",
+]);
 
 export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string; kind?: string }> }) {
   const { locale, section } = await params;
@@ -29,6 +42,7 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
   const meta = sectionBySlug(section);
   if (!meta) notFound();
   const user = await currentUser();
+  if (ANALYTICS_SECTIONS.has(section)) logPageView(`/${section}`, user?.id || null);
   const division = divisionForSlug(section);
   const intro = <PageIntro locale={locale} kicker={division ? t(locale, division.labelKey) : t(locale, "department")} title={t(locale, meta.titleKey)} summary={t(locale, meta.summaryKey)} disclaimer={meta.disclaimerKey ? t(locale, meta.disclaimerKey) : undefined} />;
   if (query.error) return <div>{intro}<p role="alert">{query.error}</p></div>;

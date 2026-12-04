@@ -8,6 +8,7 @@ import { ensureReady } from "./init";
 import { rejectRecruitmentFee } from "./citydesk";
 import { canPublishSection, sectionForModule } from "./departments";
 import { hasPermission, requirePermission } from "./permissions";
+import { notifyMatchingJobAlerts } from "./platform";
 import { audit, indexDocument, locationBySlug, removeIndex } from "./store";
 import { uniqueSlug } from "./editorial";
 
@@ -467,6 +468,7 @@ export function createJob(
   if (goLive) {
     indexDocument({ entityType: "job", entityId: id, language: "en", title: input.title.trim(), body: input.description.trim(), publishedAt: stamp });
     fanout("jobs", input.title.trim(), input.description.trim().slice(0, 180), `/jobs/${id}`, input.locationId || null);
+    notifyMatchingJobAlerts(id, input.title.trim(), input.description.trim());
   }
   return id;
 }
@@ -482,6 +484,7 @@ export function publishJob(user: SessionUser, id: string): void {
   run("UPDATE jobs SET status = 'published', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
   indexDocument({ entityType: "job", entityId: id, language: "en", title: job.title, body: job.description, publishedAt: new Date().toISOString() });
   fanout("jobs", job.title, job.description.slice(0, 180), `/jobs/${id}`, job.location_id);
+  notifyMatchingJobAlerts(id, job.title, job.description);
 }
 
 export function applyToJob(user: SessionUser, jobId: string, coverLetter: string, cvUrl?: string): void {

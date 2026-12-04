@@ -37,7 +37,7 @@ import { AppError } from "./errors";
 import { currentUser, writePreference, writeSession } from "./session";
 import { cookies } from "next/headers";
 import { beginOAuthLink, completeOAuthProfile, unlinkOAuthProvider, type OAuthProvider } from "./oauth";
-import { addOrganisationStaff, createGroup, createOrganisation, createJobAlert, createPromoCode, createTicketOrder, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, scanTicket, addTicketType, issueComplimentary } from "./platform";
+import { addOrganisationStaff, createGroup, createOrganisation, createJobAlert, createPromoCode, createTicketOrder, disableJobAlert, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, respondToViewingRequest, scanTicket, addTicketType, issueComplimentary } from "./platform";
 import { clearSearchHistory, saveSearch } from "./search";
 import { addNewsSource, confirmVacancy, fileComplaint, leaveRadioMessage, recordWeather, reviewNewsItem, saveRadioLicence, scheduleTopFive, setBlock, setSourceStatus, setStationAir, verifyEmployerIdentity, pullSource, reportVacancy } from "./citydesk";
 import { setSourceDepartments } from "./multisource";
@@ -742,10 +742,26 @@ export async function jobAlertAction(form: FormData): Promise<void> {
   const back = text(form, "return") || "/jobs";
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    createJobAlert(user, text(form, "query") || text(form, "keywords"));
+    const intent = text(form, "intent") || "create";
+    if (intent === "disable") disableJobAlert(user, text(form, "id"));
+    else createJobAlert(user, text(form, "query") || text(form, "keywords"));
     redirect(`/${locale}${back.includes("?") ? back : `${back}?notice=saved`}`);
   } catch (error) {
     fail(locale, back.startsWith("/") ? back.split("?")[0] : "/jobs", error);
+  }
+}
+
+export async function viewingRespondAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const back = text(form, "return") || "/account/listings";
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    const status = text(form, "status") === "declined" ? "declined" : "scheduled";
+    respondToViewingRequest(user, text(form, "id"), status);
+    redirect(`/${locale}${back.includes("?") ? back : `${back}?notice=saved`}`);
+  } catch (error) {
+    fail(locale, back.startsWith("/") ? back.split("?")[0] : "/account/listings", error);
   }
 }
 

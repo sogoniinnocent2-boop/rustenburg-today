@@ -4,7 +4,7 @@ import { Field, HiddenLocale, Money, Notice, PageIntro, button, control } from "
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
 import { PaystackPayForm } from "@/components/paystack-pay";
-import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction } from "@/server/actions";
+import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction, viewingRespondAction } from "@/server/actions";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
 import { listOAuthProviders } from "@/server/oauth";
@@ -18,7 +18,7 @@ import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
 import { getMyPayoutBankProfile, listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments, payoutBalanceSummary } from "@/server/payments";
-import { listJobAlerts } from "@/server/platform";
+import { listJobAlerts, listOwnerViewingRequests } from "@/server/platform";
 
 const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
 
@@ -67,7 +67,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           </div>
         ) : null}
         {active === "deletion" ? <form action={deleteAction} className="max-w-md space-y-3"><HiddenLocale locale={locale} /><p className="text-sm">This closes the account, ends every session, removes the password and replaces the public name with “Deleted user”. Posts can remain under that name. Orders and payment records stay for the legal record. This cannot be undone.</p><Field label="Type DELETE"><input name="confirm" required className={control} autoComplete="off" /></Field>{user.hasPassword ? <Field label={t(locale, "password")}><input type="password" name="password" required className={control} /></Field> : <p className="text-sm">This account has no password. The signed-in session and the word DELETE are the confirmation.</p>}<button className={button}>{t(locale, "delete.account")}</button></form> : null}
-        {active === "listings" ? <List sql="SELECT id, title, listing_status as status FROM products WHERE seller_id = ?" userId={user.id} /> : null}
+        {active === "listings" ? <ListingsTab locale={locale} userId={user.id} /> : null}
         {active === "applications" ? <Applications locale={locale} userId={user.id} /> : null}
         {active === "orders" ? <Orders locale={locale} userId={user.id} /> : null}
         {active === "seller" ? <SellerStatement locale={locale} userId={user.id} /> : null}
@@ -560,22 +560,113 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
   );
 }
 
+function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
+  const products = all<{ id: string; title: string; status: string }>(
+    "SELECT id, title, listing_status as status FROM products WHERE seller_id = ?",
+    userId,
+  );
+  const properties = all<{ id: string; title: string; status: string }>(
+    "SELECT id, title, status FROM properties WHERE owner_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
+    userId,
+  );
+  const viewings = listOwnerViewingRequests(userId, 20);
+  return (
+    <div className="space-y-6">
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Marketplace listings</h2>
+        {products.length ? (
+          <ul className="space-y-2">
+            {products.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+                {row.title} · {row.status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No marketplace products yet.</p>
+        )}
+      </section>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Property listings</h2>
+        {properties.length ? (
+          <ul className="space-y-2">
+            {properties.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+                {row.title} · {row.status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No property listings yet.</p>
+        )}
+      </section>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Viewing requests</h2>
+        {viewings.length ? (
+          <ul className="space-y-3">
+            {viewings.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                <p>
+                  {row.property_title} · {row.status} · {row.requested_for}
+                </p>
+                {row.note ? <p className="text-muted">{row.note}</p> : null}
+                {row.status === "requested" ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <form action={viewingRespondAction}>
+                      <HiddenLocale locale={locale} />
+                      <input type="hidden" name="return" value="/account/listings" />
+                      <input type="hidden" name="id" value={row.id} />
+                      <input type="hidden" name="status" value="scheduled" />
+                      <button className={button}>Mark scheduled</button>
+                    </form>
+                    <form action={viewingRespondAction}>
+                      <HiddenLocale locale={locale} />
+                      <input type="hidden" name="return" value="/account/listings" />
+                      <input type="hidden" name="id" value={row.id} />
+                      <input type="hidden" name="status" value="declined" />
+                      <button className={button}>Decline</button>
+                    </form>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No viewing requests on your properties yet.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
   const alerts = listJobAlerts(userId);
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">Save a keyword watch for vacancies. Alerts list here; matching delivery stays separate from this form.</p>
+      <p className="text-sm text-muted">Save a keyword watch for vacancies. Matching published jobs notify you in-app.</p>
       <form action={jobAlertAction} className="flex flex-wrap gap-2">
         <HiddenLocale locale={locale} />
         <input type="hidden" name="return" value="/account/alerts" />
+        <input type="hidden" name="intent" value="create" />
         <input name="query" required placeholder="Keywords, such as mining" className={control} />
         <button className={button}>Save job alert</button>
       </form>
       {alerts.length ? (
         <ul className="space-y-2">
           {alerts.map((alert) => (
-            <li key={alert.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
-              {alert.query} · {alert.enabled ? "on" : "off"} · {alert.createdAt.slice(0, 10)}
+            <li key={alert.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              <span>
+                {alert.query} · {alert.enabled ? "on" : "off"} · {alert.createdAt.slice(0, 10)}
+              </span>
+              {alert.enabled ? (
+                <form action={jobAlertAction}>
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="return" value="/account/alerts" />
+                  <input type="hidden" name="intent" value="disable" />
+                  <input type="hidden" name="id" value={alert.id} />
+                  <button className={button}>Turn off</button>
+                </form>
+              ) : null}
             </li>
           ))}
         </ul>

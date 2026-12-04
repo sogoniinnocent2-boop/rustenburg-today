@@ -12,7 +12,8 @@ import { createRecord, publishRecord } from "../src/server/city";
 import { get } from "../src/server/db";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole } from "../src/server/permissions";
-import { requestAccommodation, requestViewing } from "../src/server/platform";
+import { listNotifications } from "../src/server/alerts";
+import { listOwnerViewingRequests, requestAccommodation, requestViewing, respondToViewingRequest } from "../src/server/platform";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slugPage = path.join(root, "src", "app", "[locale]", "[section]", "[slug]", "page.tsx");
@@ -73,8 +74,14 @@ test("published property accepts a viewing request; unpublished does not", () =>
   assert.equal(row?.status, "requested");
   assert.equal(row?.property_id, propertyId);
   assert.match(String(row?.note), /Morning/);
+  assert.ok(listOwnerViewingRequests(owner.id).some((item) => item.id === viewingId));
+  assert.ok(listNotifications(owner.id).some((item) => /Viewing request/i.test(String(item.title))));
+  respondToViewingRequest(owner, viewingId, "scheduled");
+  assert.equal(get<{ status: string }>("SELECT status FROM viewing_requests WHERE id = ?", viewingId)?.status, "scheduled");
+  assert.ok(listNotifications(buyer.id).some((item) => /Viewing scheduled/i.test(String(item.title))));
   assert.throws(() => requestViewing(buyer, propertyId, "   ", "no when"), /viewing time/i);
 
   const stayId = requestAccommodation(buyer, propertyId, "2026-12-20", "2026-12-22");
   assert.equal(get<{ status: string }>("SELECT status FROM accommodation_requests WHERE id = ?", stayId)?.status, "requested");
+  assert.ok(listNotifications(owner.id).some((item) => /Stay request/i.test(String(item.title))));
 });

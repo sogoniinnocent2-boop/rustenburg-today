@@ -21,7 +21,8 @@ import { useTestDatabase } from "../src/server/init";
 import { deliverOutbox } from "../src/server/mail";
 import { addEpisode, createPodcast, createTalentContest, createVideo, enterTalentContest, moderateVideo, submitMusic, upsertTalent } from "../src/server/media";
 import { applyPaymentWebhook } from "../src/server/payments";
-import { addOrganisationStaff, addTicketType, createGroup, createJobAlert, createOrganisation, createPromoCode, createTicketOrder, issueComplimentary, joinGroup, listJobAlerts, organiserEventReport, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
+import { listNotifications } from "../src/server/alerts";
+import { addOrganisationStaff, addTicketType, createGroup, createJobAlert, createOrganisation, createPromoCode, createTicketOrder, disableJobAlert, issueComplimentary, joinGroup, listJobAlerts, organiserEventReport, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
 import { addNewsSource, classifyHttp, confirmVacancy, homeEdition, parseFeed, radioState, reviewNewsItem, saveRadioLicence, scheduleTopFive, setSourceStatus, setStationAir, storeFeedItems, topFive, verifyEmployerIdentity } from "../src/server/citydesk";
 import { approvedHero, decideAsset, placeAsset, registerAsset } from "../src/server/media-library";
 import { saveUploadBytes } from "../src/server/uploads";
@@ -489,6 +490,15 @@ test("roles, geography, tickets, groups and property requests", () => {
   assert.ok(alertId);
   assert.equal(listJobAlerts(resident.id).some((row) => row.query === "mining safety"), true);
   assert.throws(() => createJobAlert(resident, "x"), /search phrase|keywords/i);
+  const matchJob = createJob(admin, {
+    title: "Underground mining safety officer",
+    description: "A published vacancy used only to prove keyword alert delivery.",
+    jobType: "full-time",
+  });
+  publishJob(admin, matchJob);
+  assert.ok(listNotifications(resident.id).some((row) => /Job match/i.test(String(row.title)) && /mining safety/i.test(String(row.body))));
+  disableJobAlert(resident, alertId);
+  assert.equal(listJobAlerts(resident.id).find((row) => row.id === alertId)?.enabled, 0);
 
   const groupId = createGroup(resident, { name: "Test neighbours", description: "A test group for the automated suite." });
   joinGroup(buyer, groupId);
