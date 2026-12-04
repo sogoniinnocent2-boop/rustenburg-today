@@ -198,6 +198,39 @@ export function listExpiringSubscriptions(withinDays: number): ExpiringSubscript
   );
 }
 
+/** Notify once when an active subscription period_end falls within withinDays. Tracks via renewal_notified_at. */
+export function remindExpiringSubscriptions(withinDays = 7, now = Date.now()): number {
+  ensureReady();
+  const days = Math.max(1, Math.floor(withinDays));
+  const stamp = new Date(now).toISOString();
+  const until = new Date(now + days * 24 * 60 * 60 * 1000).toISOString();
+  const due = all<{ id: string; user_id: string; plan_code: string; period_end: string }>(
+    `SELECT id, user_id, plan_code, period_end FROM business_subscriptions
+     WHERE status = 'active' AND period_end IS NOT NULL AND period_end >= ? AND period_end <= ?
+       AND renewal_notified_at IS NULL`,
+    stamp,
+    until,
+  );
+  let reminded = 0;
+  for (const row of due) {
+    const changed = run(
+      "UPDATE business_subscriptions SET renewal_notified_at = ? WHERE id = ? AND status = 'active' AND renewal_notified_at IS NULL",
+      stamp,
+      row.id,
+    );
+    if (!changed) continue;
+    reminded += 1;
+    notify(
+      row.user_id,
+      "subscription",
+      "Subscription renewing soon",
+      `Your ${row.plan_code} plan ends on ${row.period_end.slice(0, 10)}. Renew from Plans — no charge is taken automatically.`,
+      "/plans",
+    );
+  }
+  return reminded;
+}
+
 export function setPlanPrice(user: SessionUser, code: string, priceCents: number): void {
   ensureReady();
   assertActive(user);

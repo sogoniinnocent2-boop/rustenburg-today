@@ -1097,12 +1097,13 @@ export async function groupAction(form: FormData): Promise<void> {
   const locale = localeOf(form);
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
+  const next = text(form, "return") || "/community";
   try {
     if (text(form, "intent") === "join") joinGroup(user, text(form, "id"));
     else createGroup(user, { name: text(form, "name"), description: text(form, "description"), locationId: text(form, "location") || null });
-    redirect(`/${locale}/community?notice=saved`);
+    redirect(`/${locale}${next}?notice=saved`);
   } catch (error) {
-    fail(locale, "/community", error);
+    fail(locale, next, error);
   }
 }
 

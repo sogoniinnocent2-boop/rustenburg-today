@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { localePath } from "@/lib/i18n";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
-import { educationAction } from "@/server/actions";
+import { educationAction, groupAction } from "@/server/actions";
+import { listJobs } from "@/server/city";
 import { practiceSet } from "@/server/commercial";
 import {
   educationGameLeaders,
@@ -10,6 +11,7 @@ import {
   listPublishedSchools,
   mathBattleRound,
 } from "@/server/education";
+import { listGroups } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
 
@@ -27,6 +29,8 @@ export default async function EducationPage({
   const schools = listPublishedSchools();
   const challenges = listChallenges();
   const certificates = user ? listEducationCertificates(user.id) : [];
+  const bursaries = listJobs({ kind: "bursary" });
+  const groups = listGroups();
   const spelling = practiceSet("spelling");
   const mathRound = mathBattleRound();
   const leaders = educationGameLeaders("math_battle", Boolean(user?.isMinor));
@@ -39,7 +43,9 @@ export default async function EducationPage({
           ? `Challenge complete. Certificate ${query.code || ""} issued.`
           : query.notice === "score"
             ? `Score recorded${query.points ? `: ${query.points} points` : ""}.`
-            : query.notice;
+            : query.notice === "saved"
+              ? "Group saved."
+              : query.notice;
 
   return (
     <div className="space-y-8">
@@ -62,7 +68,91 @@ export default async function EducationPage({
         <Link className="font-semibold" href={localePath(locale, "/tutors")}>
           Tutors
         </Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/jobs?kind=bursary")}>
+          Bursaries
+        </Link>
       </p>
+
+      <section className="space-y-3">
+        <h2 className="font-serif text-2xl">Bursaries and scholarships</h2>
+        <p className="text-sm text-muted">
+          Only published bursary listings appear here. Nothing is invented to fill the list.
+        </p>
+        {bursaries.length ? (
+          bursaries.map((item) => (
+            <article key={String(item.id)} className="glass-card p-4">
+              <h3 className="font-serif text-xl">
+                <Link className="hover:underline" href={localePath(locale, `/jobs/${item.id}`)}>
+                  {String(item.title)}
+                </Link>
+              </h3>
+              <p className="text-sm">{String(item.description)}</p>
+              <p className="mt-1 text-xs text-muted">
+                {item.closing_date ? `Closes ${String(item.closing_date).slice(0, 10)}` : "No closing date recorded"}
+              </p>
+            </article>
+          ))
+        ) : (
+          <p className="text-sm text-muted">No published bursary listings yet.</p>
+        )}
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/jobs?kind=bursary")}>
+            Browse bursaries on Jobs
+          </Link>
+        </p>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-serif text-2xl">Study groups</h2>
+        <p className="text-sm text-muted">
+          Public community groups for study. Accounts under 18 cannot create a group.
+        </p>
+        {user && !user.isMinor ? (
+          <form action={groupAction} className="glass-card grid max-w-xl gap-2 p-4">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="return" value="/education" />
+            <h3 className="font-semibold">Create a study group</h3>
+            <Field label="Group name">
+              <input name="name" required minLength={3} className={control} />
+            </Field>
+            <Field label="What this group is for">
+              <textarea name="description" required minLength={8} className={control} />
+            </Field>
+            <button className={button}>Create group</button>
+          </form>
+        ) : user?.isMinor ? (
+          <p className="text-sm text-muted">Under-18 accounts can join public groups later when school-linked groups are available. Creating a group stays blocked.</p>
+        ) : (
+          <p className="text-sm">
+            <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/education")}>
+              Sign in
+            </Link>{" "}
+            to create or join a study group.
+          </p>
+        )}
+        {groups.length ? (
+          <ul className="space-y-2">
+            {groups.map((group) => (
+              <li key={String(group.id)} className="glass-card space-y-2 p-3">
+                <strong>{String(group.name)}</strong>
+                <p className="text-sm">{String(group.description)}</p>
+                {user ? (
+                  <form action={groupAction}>
+                    <HiddenLocale locale={locale} />
+                    <input type="hidden" name="return" value="/education" />
+                    <input type="hidden" name="intent" value="join" />
+                    <input type="hidden" name="id" value={String(group.id)} />
+                    <button className="text-sm font-semibold">Join</button>
+                  </form>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted">No public groups yet.</p>
+        )}
+      </section>
 
       <section className="space-y-3">
         <h2 className="font-serif text-2xl">Schools</h2>

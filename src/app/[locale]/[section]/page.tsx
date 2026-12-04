@@ -43,7 +43,7 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       </div>
       {section !== "news" ? <DepartmentStories locale={locale} section={section} /> : null}
       {section !== "news" ? <DepartmentWires locale={locale} section={section} /> : null}
-      <SectionBody locale={locale} section={section} userId={user?.id || null} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} kind={query.kind} />
+      <SectionBody locale={locale} section={section} userId={user?.id || null} isMinor={Boolean(user?.isMinor)} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} kind={query.kind} />
     </div>
   );
 }
@@ -124,7 +124,7 @@ function DepartmentStories({ locale, section }: { locale: string; section: strin
   );
 }
 
-function SectionBody({ locale, section, userId, category, q, soon, view, kind }: { locale: string; section: string; userId: string | null; category?: string; q?: string; soon?: boolean; view?: string; kind?: string }) {
+function SectionBody({ locale, section, userId, isMinor, category, q, soon, view, kind }: { locale: string; section: string; userId: string | null; isMinor?: boolean; category?: string; q?: string; soon?: boolean; view?: string; kind?: string }) {
   if (section === "news") {
     const corrections = listCorrections();
     const deskStories = listDepartmentStories("news", locale, 6);
@@ -225,14 +225,23 @@ function SectionBody({ locale, section, userId, category, q, soon, view, kind }:
             <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, "/community/new")}>Write a post</Link>
           </div>
         ) : <Empty locale={locale} />}
-        <form action={groupAction} className="glass-card space-y-2 p-4">
-          <input type="hidden" name="locale" value={locale} />
+        <section className="space-y-2">
           <h2 className="font-serif text-2xl">Groups</h2>
-          <input name="name" placeholder="Group name" className="w-full rounded-full border px-3 py-2" />
-          <textarea name="description" placeholder="What this group is for" className="w-full rounded-2xl border px-3 py-2" />
-          <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">Open group</button>
-        </form>
-        {groups.length ? <ul className="space-y-2">{groups.map((group) => <li key={String(group.id)} className="glass-card p-3"><strong>{String(group.name)}</strong><p className="text-sm">{String(group.description)}</p><form action={groupAction}><input type="hidden" name="locale" value={locale} /><input type="hidden" name="intent" value="join" /><input type="hidden" name="id" value={String(group.id)} /><button className="text-sm font-semibold">Join</button></form></li>)}</ul> : <p className="text-sm text-muted">No public groups yet.</p>}
+          {userId && !isMinor ? (
+            <form action={groupAction} className="glass-card space-y-2 p-4">
+              <input type="hidden" name="locale" value={locale} />
+              <input type="hidden" name="return" value="/community" />
+              <input name="name" placeholder="Group name" required minLength={3} className="w-full rounded-full border px-3 py-2" />
+              <textarea name="description" placeholder="What this group is for" required minLength={8} className="w-full rounded-2xl border px-3 py-2" />
+              <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">Open group</button>
+            </form>
+          ) : isMinor ? (
+            <p className="text-sm text-muted">Accounts under 18 cannot create a group. School-linked joins come later.</p>
+          ) : (
+            <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/community")}>Sign in</Link> to open a group.</p>
+          )}
+        </section>
+        {groups.length ? <ul className="space-y-2">{groups.map((group) => <li key={String(group.id)} className="glass-card p-3"><strong>{String(group.name)}</strong><p className="text-sm">{String(group.description)}</p>{userId ? <form action={groupAction}><input type="hidden" name="locale" value={locale} /><input type="hidden" name="return" value="/community" /><input type="hidden" name="intent" value="join" /><input type="hidden" name="id" value={String(group.id)} /><button className="text-sm font-semibold">Join</button></form> : null}</li>)}</ul> : <p className="text-sm text-muted">No public groups yet.</p>}
       </div>
     );
   }
@@ -313,6 +322,15 @@ function SectionBody({ locale, section, userId, category, q, soon, view, kind }:
         ) : (
           <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/jobs")}>Sign in</Link> to save a job alert.</p>
         )}
+        {kindQuery === "bursary" ? (
+          <p className="text-sm text-muted">
+            Bursary listings only. See also the{" "}
+            <Link className="font-semibold" href={localePath(locale, "/education")}>
+              Education
+            </Link>{" "}
+            bursaries section. The list stays empty until a real bursary is published.
+          </p>
+        ) : null}
         {grid(locale, listJobs({ withinDays: soon ? 14 : undefined, kind: kindQuery }), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_kind || item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}
       </div>
     );

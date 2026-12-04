@@ -114,6 +114,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyHomeworkAndGroupBooking(db);
   applyEducationCertificatesAndTicketSalesWindows(db);
   applySubscriptionPeriodAndJobKind(db);
+  applyRenewalReminder(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -452,6 +453,20 @@ function applySubscriptionPeriodAndJobKind(db: DatabaseSync): void {
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0030_subscriptions_jobs_kinds",
+    new Date().toISOString(),
+  );
+}
+
+/** One-shot renewal reminder flag on subscriptions. community_groups already ships in 0003_platform. */
+function applyRenewalReminder(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0031_renewal_reminder")) return;
+
+  addColumn(db, "business_subscriptions", "renewal_notified_at", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_business_subscriptions_renewal ON business_subscriptions(status, period_end, renewal_notified_at)");
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0031_renewal_reminder",
     new Date().toISOString(),
   );
 }

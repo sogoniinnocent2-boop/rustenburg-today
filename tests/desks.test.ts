@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
-import { DESKS } from "../src/lib/desk-catalog";
+import { deskByKind, DESKS } from "../src/lib/desk-catalog";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
 import { fileDesk, listDesk, reviewDesk } from "../src/server/desks";
 import { useTestDatabase } from "../src/server/init";
@@ -31,6 +31,24 @@ before(() => {
 test("eighty desks are wired", () => {
   assert.equal(DESKS.length, 80);
   assert.equal(new Set(DESKS.map((desk) => desk.kind)).size, 80);
+});
+
+test("lost and found desk holds items until an editor publishes", () => {
+  const lost = deskByKind("lost");
+  assert.ok(lost);
+  assert.equal(lost?.mode, "hold");
+  assert.equal(listDesk("lost").length, 0);
+  const filed = fileDesk(writer, {
+    kind: "lost",
+    title: "Black wallet near the taxi rank",
+    body: "Found near the main taxi rank. Collect from the city desks editor after review.",
+    place: "Rustenburg taxi rank",
+  });
+  assert.equal(filed.status, "pending");
+  assert.equal(listDesk("lost").length, 0);
+  reviewDesk(editor, filed.id, "publish");
+  assert.equal(listDesk("lost").length, 1);
+  assert.equal(listDesk("lost")[0]?.title, "Black wallet near the taxi rank");
 });
 
 test("an open desk publishes and a priced desk stays a preview", () => {

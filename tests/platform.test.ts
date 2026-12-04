@@ -493,6 +493,14 @@ test("roles, geography, tickets, groups and property requests", () => {
   const groupId = createGroup(resident, { name: "Test neighbours", description: "A test group for the automated suite." });
   joinGroup(buyer, groupId);
   assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM group_members WHERE group_id = ?", groupId)?.count, 2);
+  const minor = account("group-minor", "2012-06-01", true);
+  assert.equal(minor.isMinor, true);
+  assert.throws(
+    () => createGroup(minor, { name: "Minor study circle", description: "Should be blocked for under-18 accounts." }),
+    /under 18|cannot create/i,
+  );
+  joinGroup(minor, groupId);
+  assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM group_members WHERE group_id = ?", groupId)?.count, 3);
   const propertyId = createRecord(seller, "property", { title: "Test room", listing_type: "room", property_type: "room", description: "A test room, not a real letting.", price_cents: "500.00" });
   publishRecord(admin, "property", propertyId);
   const viewing = requestViewing(buyer, propertyId, "2026-12-03T10:00", "Test viewing");

@@ -62,7 +62,28 @@ export default async function DeskKindPage({ params, searchParams }: { params: P
             </p>
             {row.status === "preview" ? <p className="desk-meta">Preview. Payments are not connected. This is not a booking and not revenue.</p> : null}
           </article>
-        )) : <p className="desk-item">Nothing is published on this desk yet.</p>}
+        )) : (
+          <div className="desk-item space-y-3">
+            <p>Nothing is published on this desk yet.</p>
+            {kind === "lost" ? (
+              <>
+                <p className="text-sm">
+                  Lost and found stays empty until someone reports an item. An editor reviews each notice before it is public.
+                  Do not post a child&apos;s phone number or a home address.
+                </p>
+                {user ? (
+                  <a className="btn btn-dark" href="#desk-add">
+                    Report a lost or found item
+                  </a>
+                ) : (
+                  <Link className="btn btn-dark" href={localePath(locale, `/auth/sign-in?next=/desks/${kind}`)}>
+                    Sign in to report an item
+                  </Link>
+                )}
+              </>
+            ) : null}
+          </div>
+        )}
       </section>
       {pending.length ? (
         <section>
@@ -86,7 +107,7 @@ export default async function DeskKindPage({ params, searchParams }: { params: P
           </ul>
         </section>
       ) : null}
-      <form action={boardAction} className="desk-form">
+      <form id="desk-add" action={boardAction} className="desk-form">
         <input type="hidden" name="locale" value={locale} />
         <input type="hidden" name="kind" value={kind} />
         <h2 className="font-serif text-2xl">{user ? "Add to this desk" : "Sign in to add"}</h2>

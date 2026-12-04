@@ -7,7 +7,7 @@ import { before, test } from "node:test";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
 import { createRecord } from "../src/server/city";
 import { registerBusiness } from "../src/server/commerce";
-import { activePlan, cancelPlan, expireDueSubscriptions, familySlotLimit, featureDeal, hasEntitlement, listExpiringSubscriptions, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
+import { activePlan, cancelPlan, expireDueSubscriptions, familySlotLimit, featureDeal, hasEntitlement, listExpiringSubscriptions, listOpenQuotes, markPractice, remindExpiringSubscriptions, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
 import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { createDocument, solveSudoku, solveWord, dailyLetters } from "../src/server/studio";
@@ -184,6 +184,35 @@ test("expireDueSubscriptions marks past period_end as expired and listExpiringSu
     1,
   );
   assert.equal(expireDueSubscriptions(), 0);
+  putSetting("payment_mode", "disabled");
+});
+
+test("remindExpiringSubscriptions notifies once within 7 days via renewal_notified_at", () => {
+  if (activePlan(owner.id)) cancelPlan(owner);
+  putSetting("payment_mode", "sandbox");
+  const billed = subscribe(owner, "starter", "monthly");
+  pay(billed.id, 9900, "sub-renewal-remind");
+  const soon = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  run("UPDATE business_subscriptions SET period_end = ?, renewal_notified_at = NULL WHERE id = ?", soon, billed.id);
+  assert.equal(remindExpiringSubscriptions(7), 1);
+  assert.ok(get<{ renewal_notified_at: string | null }>("SELECT renewal_notified_at FROM business_subscriptions WHERE id = ?", billed.id)?.renewal_notified_at);
+  assert.equal(
+    get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND notification_type = 'subscription' AND title = 'Subscription renewing soon'",
+      owner.id,
+    )?.c ?? 0,
+    1,
+  );
+  assert.equal(remindExpiringSubscriptions(7), 0);
+  assert.equal(
+    get<{ c: number }>(
+      "SELECT COUNT(*) as c FROM notifications WHERE user_id = ? AND notification_type = 'subscription' AND title = 'Subscription renewing soon'",
+      owner.id,
+    )?.c ?? 0,
+    1,
+  );
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0031_renewal_reminder"));
+  cancelPlan(owner);
   putSetting("payment_mode", "disabled");
 });
 

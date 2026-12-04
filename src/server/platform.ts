@@ -133,6 +133,7 @@ export function listGroups(locationId?: string | null): Array<Record<string, unk
 export function createGroup(user: SessionUser, input: { name: string; description: string; locationId?: string | null }): string {
   ensureReady();
   assertActive(user);
+  if (user.isMinor) throw new AppError(403, "Accounts under 18 cannot create a group");
   requirePermission(user.id, "groups.create");
   const name = input.name.trim();
   const description = input.description.trim();
