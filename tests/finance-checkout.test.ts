@@ -7,11 +7,11 @@ import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, ve
 import { createOrder, createProduct, moderateProduct } from "../src/server/commerce";
 import { get } from "../src/server/db";
 import { AppError } from "../src/server/errors";
-import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot } from "../src/server/finance";
+import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot, setFinanceFeeSettings } from "../src/server/finance";
 import { useTestDatabase } from "../src/server/init";
 import { paymentProviderStatus } from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
-import { putSetting } from "../src/server/store";
+import { putSetting, setting } from "../src/server/store";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt-finance-"));
 
@@ -63,6 +63,7 @@ afterEach(() => {
   delete process.env.PAYSTACK_SECRET_KEY;
   putSetting("payment_mode", "disabled");
   putSetting("marketplace_commission_bps", "");
+  putSetting("ticket_service_fee_bps", "");
 });
 
 test("financeSnapshot returns zeros for an empty ledger and requires admin.access", () => {
@@ -76,12 +77,30 @@ test("financeSnapshot returns zeros for an empty ledger and requires admin.acces
   assert.equal(snap.unpaidOrders, 0);
   assert.equal(snap.unpaidTicketOrders, 0);
   assert.equal(snap.marketplaceCommissionBps, 0);
+  assert.equal(snap.ticketServiceFeeBps, 0);
   assert.match(snap.marketplaceCommissionNote, /not configured as revenue until payouts exist/i);
   const analytics = analyticsSnapshot(admin);
   assert.equal(analytics.available, true);
   assert.equal(analytics.pageViews7Days, 0);
   assert.equal(analytics.pageViews30Days, 0);
   assert.deepEqual(analytics.last7Days, []);
+});
+
+test("admin can set marketplace_commission_bps and ticket_service_fee_bps", () => {
+  assert.throws(
+    () => setFinanceFeeSettings(buyer, { marketplaceCommissionBps: "250", ticketServiceFeeBps: "150" }),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+  assert.throws(
+    () => setFinanceFeeSettings(admin, { marketplaceCommissionBps: "12.5", ticketServiceFeeBps: "10" }),
+    (error: unknown) => error instanceof AppError && error.status === 400,
+  );
+  setFinanceFeeSettings(admin, { marketplaceCommissionBps: "250", ticketServiceFeeBps: "150" });
+  assert.equal(setting("marketplace_commission_bps"), "250");
+  assert.equal(setting("ticket_service_fee_bps"), "150");
+  const snap = financeSnapshot(admin);
+  assert.equal(snap.marketplaceCommissionBps, 250);
+  assert.equal(snap.ticketServiceFeeBps, 150);
 });
 
 test("paystackCheckoutAction gate stays blocked when provider is disabled", () => {

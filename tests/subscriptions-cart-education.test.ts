@@ -8,7 +8,7 @@ import { addToCart, checkoutCart, createProduct, listCart, moderateProduct } fro
 import { activePlan, cancelPlan, hasEntitlement, listOpenQuotes, listPlans, resolveSubscriptionAmount, subscribe } from "../src/server/commercial";
 import { createPost, listPosts } from "../src/server/community";
 import { get } from "../src/server/db";
-import { anonymizeLearnerName, attemptChallenge, listChallenges, recordEducationGameScore } from "../src/server/education";
+import { anonymizeLearnerName, attemptChallenge, gradeTypingChallenge, listChallenges, recordEducationGameScore, typingPrompt } from "../src/server/education";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole } from "../src/server/permissions";
 
@@ -155,4 +155,20 @@ test("education game score records and minor names anonymize", () => {
   assert.equal(row?.game, "math_battle");
   assert.equal(anonymizeLearnerName("Thabo", true), "Learner");
   assert.equal(anonymizeLearnerName("Thabo", false), "Thabo");
+});
+
+test("typing challenge grades accuracy and records game=typing", () => {
+  const prompt = typingPrompt();
+  const perfect = gradeTypingChallenge(prompt, 30);
+  assert.equal(perfect.accuracyPct, 100);
+  assert.equal(perfect.correct, prompt.length);
+  assert.ok(perfect.score >= 1000);
+  assert.ok(perfect.wpm > 0);
+  const mistyped = gradeTypingChallenge("xxx");
+  assert.ok(mistyped.accuracyPct < 100);
+  const id = recordEducationGameScore(buyer, "typing", perfect.score, {
+    accuracyPct: perfect.accuracyPct,
+    wpm: perfect.wpm,
+  });
+  assert.equal(get<{ game: string; score: number }>("SELECT game, score FROM education_game_scores WHERE id = ?", id)?.game, "typing");
 });

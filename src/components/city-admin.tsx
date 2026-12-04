@@ -301,12 +301,43 @@ async function FinanceDesk({ locale }: { locale: string }) {
         <p>Marketplace orders unpaid: {finance.unpaidOrders}</p>
         <p>Ticket orders unpaid: {finance.unpaidTicketOrders}</p>
       </section>
-      <section className="glass-card space-y-2 p-4 text-sm">
-        <h2 className="font-serif text-2xl">Marketplace commission</h2>
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Commission and fees</h2>
         <p>
           marketplace_commission_bps: {finance.marketplaceCommissionBps}
         </p>
+        <p>
+          ticket_service_fee_bps: {finance.ticketServiceFeeBps}
+        </p>
         <p className="text-muted">{finance.marketplaceCommissionNote}</p>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="fees" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <label className="grid gap-1">
+            <span>marketplace_commission_bps</span>
+            <input
+              name="marketplace_commission_bps"
+              required
+              inputMode="numeric"
+              pattern="\d+"
+              defaultValue={String(finance.marketplaceCommissionBps)}
+              className={control}
+            />
+          </label>
+          <label className="grid gap-1">
+            <span>ticket_service_fee_bps</span>
+            <input
+              name="ticket_service_fee_bps"
+              required
+              inputMode="numeric"
+              pattern="\d+"
+              defaultValue={String(finance.ticketServiceFeeBps)}
+              className={control}
+            />
+          </label>
+          <button className={button}>Save fee settings</button>
+        </form>
       </section>
       <section className="glass-card space-y-3 p-4 text-sm">
         <h2 className="font-serif text-2xl">Package management</h2>

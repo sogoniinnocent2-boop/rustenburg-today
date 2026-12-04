@@ -25,9 +25,9 @@ import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
-import { assertPaystackCheckoutEnabled } from "./finance";
+import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
 import { initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "./payments";
-import { attemptChallenge, decideTutorBooking, gradeMathBattle, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, updateSchoolAnnouncement } from "./education";
+import { attemptChallenge, decideTutorBooking, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
 import { subscribeAlert, setPreference, markNotificationsRead, followTopic, followStory, subscribeOfficialNews, unsubscribeOfficialNews } from "./alerts";
@@ -1375,6 +1375,11 @@ export async function planAction(form: FormData): Promise<void> {
         throw new AppError(400, "Enter entitlements as JSON");
       }
       setPlanEntitlements(user, text(form, "plan"), parsed);
+    } else if (intent === "fees") {
+      setFinanceFeeSettings(user, {
+        marketplaceCommissionBps: text(form, "marketplace_commission_bps"),
+        ticketServiceFeeBps: text(form, "ticket_service_fee_bps"),
+      });
     } else if (intent === "upsert") {
       const rawEntitlements = text(form, "entitlements");
       let entitlements: Record<string, unknown> = {};
@@ -1459,6 +1464,18 @@ export async function educationAction(form: FormData): Promise<void> {
       const score = Math.max(0, 1000 - Number(text(form, "moves")) * 10 - Number(text(form, "seconds")));
       recordEducationGameScore(user, "memory", score, { moves: Number(text(form, "moves")), seconds: Number(text(form, "seconds")) });
       redirect(`/${locale}${next}?notice=score&points=${score}`);
+    } else if (intent === "typing") {
+      const secondsRaw = text(form, "seconds");
+      const seconds = secondsRaw.trim() ? Number(secondsRaw) : undefined;
+      const graded = gradeTypingChallenge(text(form, "typed"), seconds);
+      recordEducationGameScore(user, "typing", graded.score, {
+        accuracyPct: graded.accuracyPct,
+        wpm: graded.wpm,
+        correct: graded.correct,
+        total: graded.total,
+        seconds: seconds ?? null,
+      });
+      redirect(`/${locale}${next}?notice=score&points=${graded.score}`);
     } else if (intent === "geography") {
       const result = attemptChallenge(user, text(form, "challenge") || "challenge-geo-nw", text(form, "answer"));
       recordEducationGameScore(user, "geography", result.correct ? 10 : 0, { correct: result.correct });

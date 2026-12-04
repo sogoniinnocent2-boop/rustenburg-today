@@ -69,7 +69,7 @@ export function hasEntitlement(userId: string, key: string): boolean {
   return Boolean(value);
 }
 
-/** Family plan shared-slot cap from entitlements. Stub for later household enforcement. */
+/** Family plan shared-slot cap from entitlements (max active household members including the owner). */
 export function familySlotLimit(userId: string): number {
   ensureReady();
   const plan = activePlan(userId);

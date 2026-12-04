@@ -92,6 +92,12 @@ function Advertisements({ locale, userId }: { locale: string; userId: string }) 
           <h2 className="font-serif text-2xl">{String(item.title)}</h2>
           <p className="text-sm">{String(item.approval_status)} · {String(item.payment_status)} · {String(item.start_date)} – {String(item.end_date)}</p>
           <p className="text-sm">{t(locale, "impressions")}: {String(item.impressions)} · {t(locale, "clicks")}: {String(item.clicks)}</p>
+          {String(item.payment_status) === "unpaid" ? (
+            <div className="mt-3">
+              <p className="mb-2 text-sm text-muted">This campaign stays unpaid until the payment provider confirms the charge.</p>
+              <PaystackPayForm locale={locale} referenceType="campaign" referenceId={String(item.id)} returnPath="/account/advertisements" />
+            </div>
+          ) : null}
         </article>
       ))}
     </div>

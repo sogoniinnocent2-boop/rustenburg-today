@@ -130,7 +130,7 @@ export function recordEducationGameScore(
 ): string {
   ensureReady();
   assertActive(user);
-  const allowed = new Set(["math_battle", "spelling", "memory", "geography"]);
+  const allowed = new Set(["math_battle", "spelling", "memory", "geography", "typing"]);
   if (!allowed.has(game)) throw new AppError(400, "Unknown education game");
   if (!Number.isInteger(score) || score < 0 || score > 1_000_000) throw new AppError(400, "Enter a score");
   rateLimit(`edu-game:${user.id}`, 60, 60 * 60 * 1000);
@@ -184,6 +184,30 @@ export function mathBattleRound(): Array<{ prompt: string; expected: number }> {
     { prompt: "11 + 14", expected: 25 },
   ];
   return items;
+}
+
+export function typingPrompt(): string {
+  return "Rustenburg is known as the platinum city of North West South Africa.";
+}
+
+/** Grades a typing round by character match against the fixed prompt; optional seconds yield a WPM figure. */
+export function gradeTypingChallenge(
+  typed: string,
+  seconds?: number,
+): { score: number; accuracyPct: number; wpm: number; correct: number; total: number } {
+  const prompt = typingPrompt();
+  const given = typed.slice(0, 2000);
+  let correct = 0;
+  const total = prompt.length;
+  for (let i = 0; i < total; i++) {
+    if (given[i] === prompt[i]) correct++;
+  }
+  const accuracyPct = total ? Math.round((correct / total) * 100) : 0;
+  const secs = Number.isFinite(seconds) && seconds && seconds > 0 ? Math.min(Math.floor(seconds), 3600) : 0;
+  const words = given.trim() ? given.trim().split(/\s+/).length : 0;
+  const wpm = secs > 0 ? Math.max(0, Math.round((words / secs) * 60)) : 0;
+  const score = Math.min(1_000_000, accuracyPct * 10 + Math.min(wpm, 200));
+  return { score, accuracyPct, wpm, correct, total };
 }
 
 export type TutorBookingMode = "online" | "in_person";

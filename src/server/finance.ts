@@ -4,7 +4,7 @@ import { ensureReady } from "./init";
 import { requirePermission } from "./permissions";
 import { revenueLines } from "./commercial";
 import { paymentProviderStatus } from "./payments";
-import { setting } from "./store";
+import { putSetting, setting } from "./store";
 import type { SessionUser } from "./auth";
 
 function tableExists(name: string): boolean {
@@ -25,8 +25,34 @@ export type FinanceSnapshot = {
   unpaidOrders: number;
   unpaidTicketOrders: number;
   marketplaceCommissionBps: number;
+  ticketServiceFeeBps: number;
   marketplaceCommissionNote: string;
 };
+
+function parseBps(raw: string): { value: number; configured: boolean } {
+  const trimmed = raw.trim();
+  const configured = Boolean(trimmed && /^\d+$/.test(trimmed));
+  return { value: configured ? Number(trimmed) : 0, configured };
+}
+
+function requireBpsInput(label: string, raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) throw new AppError(400, `Enter ${label} as a whole number of basis points`);
+  const value = Number(trimmed);
+  if (value > 100_000) throw new AppError(400, `${label} is too large`);
+  return String(value);
+}
+
+/** Admin-only write path for marketplace and ticket fee basis-point settings. */
+export function setFinanceFeeSettings(
+  user: SessionUser,
+  input: { marketplaceCommissionBps: string; ticketServiceFeeBps: string },
+): void {
+  ensureReady();
+  requirePermission(user.id, "admin.access");
+  putSetting("marketplace_commission_bps", requireBpsInput("marketplace_commission_bps", input.marketplaceCommissionBps));
+  putSetting("ticket_service_fee_bps", requireBpsInput("ticket_service_fee_bps", input.ticketServiceFeeBps));
+}
 
 export type AnalyticsSnapshot = {
   available: boolean;
@@ -72,9 +98,8 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
     ? countSql("SELECT COUNT(*) as c FROM ticket_orders WHERE payment_status = 'unpaid'")
     : 0;
 
-  const rawBps = setting("marketplace_commission_bps", "").trim();
-  const parsed = rawBps && /^\d+$/.test(rawBps) ? Number(rawBps) : 0;
-  const configured = Boolean(rawBps && /^\d+$/.test(rawBps));
+  const marketplace = parseBps(setting("marketplace_commission_bps", ""));
+  const ticketFee = parseBps(setting("ticket_service_fee_bps", ""));
 
   return {
     verifiedPayments,
@@ -85,7 +110,8 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
     subscriptionsByAudienceStatus,
     unpaidOrders,
     unpaidTicketOrders,
-    marketplaceCommissionBps: configured ? parsed : 0,
+    marketplaceCommissionBps: marketplace.value,
+    ticketServiceFeeBps: ticketFee.value,
     marketplaceCommissionNote: "not configured as revenue until payouts exist",
   };
 }

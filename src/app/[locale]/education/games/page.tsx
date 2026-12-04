@@ -3,7 +3,7 @@ import { localePath } from "@/lib/i18n";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
 import { educationAction } from "@/server/actions";
 import { memoryBoard, practiceSet } from "@/server/commercial";
-import { anonymizeLearnerName, educationGameLeaders, mathBattleRound } from "@/server/education";
+import { anonymizeLearnerName, educationGameLeaders, mathBattleRound, typingPrompt } from "@/server/education";
 import { currentUser } from "@/server/session";
 
 export default async function EducationGamesPage({
@@ -18,12 +18,14 @@ export default async function EducationGamesPage({
   const user = await currentUser();
   const mathLeaders = educationGameLeaders("math_battle", Boolean(user?.isMinor));
   const spellingLeaders = educationGameLeaders("spelling", Boolean(user?.isMinor));
+  const typingLeaders = educationGameLeaders("typing", Boolean(user?.isMinor));
   const memoryLeaders = memoryBoard().map((row) => ({
     ...row,
     name: anonymizeLearnerName(row.name, Boolean(user?.isMinor)),
   }));
   const mathRound = mathBattleRound();
   const spelling = practiceSet("spelling");
+  const typingText = typingPrompt();
   const notice =
     query.notice === "score"
       ? `Score recorded${query.points ? `: ${query.points} points` : ""}.`
@@ -35,7 +37,7 @@ export default async function EducationGamesPage({
         locale={locale}
         kicker="Education"
         title="Practice games"
-        summary="Short arithmetic, spelling, memory and geography practice. Scores are recorded on your account. Under-18 leaderboards show Learner instead of names."
+        summary="Short arithmetic, spelling, typing, memory and geography practice. Scores are recorded on your account. Under-18 leaderboards show Learner instead of names."
       />
       <Notice error={query.error} notice={notice} />
       <p className="text-sm">
@@ -88,6 +90,24 @@ export default async function EducationGamesPage({
       ) : null}
 
       {user ? (
+        <form action={educationAction} className="glass-card space-y-3 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="typing" />
+          <input type="hidden" name="return" value="/education/games" />
+          <h2 className="font-serif text-2xl">Typing challenge</h2>
+          <p className="text-sm text-muted">Type the prompt below as accurately as you can. The server scores character match and optional words-per-minute.</p>
+          <p className="rounded-xl bg-black/5 p-3 text-sm dark:bg-white/10">{typingText}</p>
+          <Field label="Your typing">
+            <textarea name="typed" required rows={3} className={control} spellCheck={false} />
+          </Field>
+          <Field label="Seconds taken (optional)">
+            <input name="seconds" type="number" min={1} max={3600} className={control} />
+          </Field>
+          <button className={button}>Record typing score</button>
+        </form>
+      ) : null}
+
+      {user ? (
         <form action={educationAction} className="glass-card grid max-w-md gap-2 p-4">
           <HiddenLocale locale={locale} />
           <input type="hidden" name="intent" value="memory" />
@@ -111,6 +131,8 @@ export default async function EducationGamesPage({
         {mathLeaders.length ? mathLeaders.map((row, index) => <p key={`m-${index}`} className="text-sm">{row.name} · {row.score}</p>) : <p className="text-sm text-muted">No math scores yet.</p>}
         <h3 className="font-semibold">Spelling</h3>
         {spellingLeaders.length ? spellingLeaders.map((row, index) => <p key={`s-${index}`} className="text-sm">{row.name} · {row.score}</p>) : <p className="text-sm text-muted">No spelling scores yet.</p>}
+        <h3 className="font-semibold">Typing</h3>
+        {typingLeaders.length ? typingLeaders.map((row, index) => <p key={`t-${index}`} className="text-sm">{row.name} · {row.score}</p>) : <p className="text-sm text-muted">No typing scores yet.</p>}
         <h3 className="font-semibold">Memory</h3>
         {memoryLeaders.length ? memoryLeaders.map((row, index) => <p key={`mem-${index}`} className="text-sm">{row.name} · {row.moves} moves · {row.seconds}s</p>) : <p className="text-sm text-muted">No memory rounds yet.</p>}
       </section>

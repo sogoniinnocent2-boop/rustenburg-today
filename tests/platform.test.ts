@@ -29,8 +29,10 @@ import { SLIDE_MS } from "../src/components/top-five";
 import { acceptInvite, addEmergencyContact, createHousehold, decideEmergencyAccess, discloseEmergencyAccess, disputeGuardianship, enableChildLocation, grantAccess, inviteAdult, latestPoint, listAllPoints, markFound, openMissingIncident, processOverdueJourneys, raiseSos, recordPoint, registerDependant, requestEmergencyAccess, reviewGuardianship, revokeGrant, startJourney, startSharing } from "../src/server/safetrack";
 import { followStory, followTopic } from "../src/server/alerts";
 import { listNotifications } from "../src/server/alerts";
+import { subscribe } from "../src/server/commercial";
 import { grantRole } from "../src/server/permissions";
 import { searchPlatform, searchSuggest } from "../src/server/search";
+import { putSetting } from "../src/server/store";
 
 let writer: SessionUser;
 let editor: SessionUser;
@@ -528,10 +530,14 @@ test("news desk, vacancies, radio and advertising limits", () => {
 });
 
 test("safetrack consent, sos honesty and emergency access", () => {
+  putSetting("payment_mode", "disabled");
+  subscribe(resident, "personal_family");
   const home = createHousehold(resident, "Test household");
   const invite = inviteAdult(resident, home, buyer.email);
   acceptInvite(buyer, invite);
   assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM st_grants WHERE subject_user_id = ?", buyer.id)?.count, 0);
+  putSetting("payment_mode", "disabled");
+  subscribe(writer, "personal_family");
   assert.throws(() => inviteAdult(buyer, createHousehold(writer, "Second household"), resident.email), /not an active member/);
 
   const session = startSharing(resident);

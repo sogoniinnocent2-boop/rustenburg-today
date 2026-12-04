@@ -9,8 +9,10 @@ import { createRecord } from "../src/server/city";
 import { registerBusiness } from "../src/server/commerce";
 import { activePlan, cancelPlan, familySlotLimit, featureDeal, hasEntitlement, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
 import { get } from "../src/server/db";
+import { AppError } from "../src/server/errors";
 import { createDocument, solveSudoku, solveWord, dailyLetters } from "../src/server/studio";
 import { pendingHistoryNotes, submitHistoryNote } from "../src/server/heritage";
+import { acceptInvite, createHousehold, inviteAdult } from "../src/server/safetrack";
 import { putSetting } from "../src/server/store";
 import { useTestDatabase } from "../src/server/init";
 import { applyPaymentWebhook } from "../src/server/payments";
@@ -132,5 +134,34 @@ test("familySlotLimit reads family_slots entitlement", () => {
   cancelPlan(customer);
   subscribe(customer, "personal_premium");
   assert.equal(familySlotLimit(customer.id), 5);
+  cancelPlan(customer);
+});
+
+test("SafeTrack invites enforce the household owner's familySlotLimit", () => {
+  putSetting("payment_mode", "disabled");
+  if (activePlan(customer.id)) cancelPlan(customer);
+  const home = createHousehold(customer, "Family slots home");
+  assert.throws(
+    () => inviteAdult(customer, home, owner.email),
+    (error: unknown) => error instanceof AppError && error.status === 403 && /family plan|slot/i.test(error.message),
+  );
+  subscribe(customer, "personal_family");
+  assert.equal(familySlotLimit(customer.id), 3);
+  const guestA = account("slot-a");
+  const guestB = account("slot-b");
+  const guestC = account("slot-c");
+  inviteAdult(customer, home, guestA.email);
+  inviteAdult(customer, home, guestB.email);
+  assert.throws(
+    () => inviteAdult(customer, home, guestC.email),
+    (error: unknown) => error instanceof AppError && error.status === 403 && /slot limit/i.test(error.message),
+  );
+  const pending = get<{ id: string }>(
+    "SELECT id FROM st_invitations WHERE household_id = ? AND email = ? AND status = 'pending'",
+    home,
+    guestA.email.toLowerCase(),
+  );
+  acceptInvite(guestA, pending!.id);
+  assert.equal(get<{ c: number }>("SELECT COUNT(*) as c FROM st_members WHERE household_id = ? AND membership_status = 'active'", home)?.c, 2);
   cancelPlan(customer);
 });
