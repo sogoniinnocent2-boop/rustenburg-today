@@ -1,8 +1,6 @@
 import { t } from "@/lib/i18n";
+import { FOUNDER_ATTRIBUTION } from "@/lib/founder-attribution";
 import { PageIntro, Prose } from "@/components/chrome";
-
-/** Exact registered-company attribution — keep English wording for all locales. */
-export const FOUNDER_ATTRIBUTION = "Rustenburg Today was created and founded by The Elite Crew (Pty) Ltd.";
 
 export default async function AboutPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
