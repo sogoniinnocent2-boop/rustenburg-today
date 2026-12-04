@@ -8,8 +8,8 @@ Generated: 2026-12-04T18:15:00+02:00
 | --- | --- |
 | Starting production commit | `aae8d35` / Railway `62ded459` (prior baseline) |
 | Working baseline before this phase | `7113f9b` |
-| Final commit | `4fedd5a` (+ follow-up if badge UX patch lands) |
-| Railway deployment ID | `5e3fd32a-61f0-4ec2-a82e-980baf2d1df4` |
+| Final commit | `c38eec0` |
+| Railway deployment ID | `e33ae4ee-e920-4224-9be5-31098fb80cd3` |
 | Deployment status | SUCCESS |
 | Production URL | https://www.rustenburgtoday.co.za |
 | Database preservation | Health `users: 19`, `usersActive: 4`, `database: ok` — no reset |
