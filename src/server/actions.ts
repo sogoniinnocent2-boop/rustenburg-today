@@ -24,7 +24,7 @@ import {
 import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff, revokeDepartment, requireAssigned } from "./departments";
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
-import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
+import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewBusinessClaim, reviewCampaign, submitBusinessClaim, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled, setFinanceFeeSettings, setPaymentModeSetting } from "./finance";
 import { initializePaystackPayment, markPayoutBankReviewedOffline, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, upsertPayoutBankProfile, type PaymentReferenceType } from "./payments";
 import { attemptChallenge, codingChallengeSet, createHomework, decideTutorBooking, gradeCodingChallenge, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
@@ -257,9 +257,9 @@ export async function newsAction(form: FormData): Promise<void> {
     }
     if (form.get("submitReview") === "yes") {
       submitArticle(user, created.id);
-      redirect(`/${locale}/admin/cms?status=in_review&notice=submitted`);
+      redirect(`/${locale}/my/submissions?notice=submitted`);
     }
-    redirect(`/${locale}/admin/cms?status=draft&notice=draft-saved`);
+    redirect(`/${locale}/my/submissions?notice=draft-saved`);
   } catch (error) {
     fail(locale, "/news/new", error);
   }
@@ -609,7 +609,7 @@ export async function recordAction(form: FormData): Promise<void> {
     const input: Record<string, string> = {};
     for (const [key, value] of form.entries()) if (typeof value === "string") input[key] = value;
     const id = createRecord(user, text(form, "module"), input);
-    redirect(`/${locale}/admin?notice=pending&id=${id}&section=${section}`);
+    redirect(`/${locale}/my/submissions?notice=submitted&id=${id}&section=${section}`);
   } catch (error) {
     fail(locale, `/${section}/new`, error);
   }
@@ -639,7 +639,7 @@ export async function jobAction(form: FormData): Promise<void> {
       jobKind: text(form, "jobKind") || undefined,
       closing: text(form, "closing") || undefined,
     });
-    redirect(`/${locale}/admin?notice=pending&id=${id}`);
+    redirect(`/${locale}/my/submissions?notice=submitted&id=${id}`);
   } catch (error) {
     fail(locale, "/jobs/new", error);
   }
@@ -678,9 +678,26 @@ export async function businessAction(form: FormData): Promise<void> {
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
     registerBusiness(user, { name: text(form, "name"), description: text(form, "description"), categorySlug: text(form, "category"), phone: text(form, "phone"), address: text(form, "address"), website: text(form, "website") });
-    redirect(`/${locale}/account/listings?notice=pending`);
+    redirect(`/${locale}/my/submissions?notice=submitted`);
   } catch (error) {
     fail(locale, "/business/new", error);
+  }
+}
+
+export async function claimBusinessAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const slug = text(form, "slug") || text(form, "return") || "business";
+  const back = `/business/${text(form, "slug") || "directory"}`;
+  if (!user) redirect(`/${locale}/auth/sign-in?next=${encodeURIComponent(back)}`);
+  try {
+    submitBusinessClaim(user, text(form, "id"), {
+      evidence: text(form, "evidence"),
+      contactPhone: text(form, "phone") || undefined,
+    });
+    redirect(`/${locale}/my/submissions?notice=claim-submitted`);
+  } catch (error) {
+    fail(locale, slug.startsWith("/") ? slug : back, error);
   }
 }
 
@@ -693,7 +710,7 @@ export async function productAction(form: FormData): Promise<void> {
     const file = form.get("image");
     if (file instanceof File && file.size > 0) imageUrl = (await saveUploadFile(user, file, "image")).url;
     createProduct(user, { title: text(form, "title"), description: text(form, "description"), priceRands: text(form, "price"), condition: text(form, "condition"), categorySlug: text(form, "category"), imageUrl });
-    redirect(`/${locale}/account/listings?notice=pending`);
+    redirect(`/${locale}/my/submissions?notice=submitted`);
   } catch (error) {
     fail(locale, "/marketplace/new", error);
   }
@@ -862,7 +879,7 @@ export async function eventAction(form: FormData): Promise<void> {
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
     createEvent(user, { title: text(form, "title"), description: text(form, "description"), category: text(form, "category"), start: text(form, "start"), venue: text(form, "venue") });
-    redirect(`/${locale}/admin?notice=pending`);
+    redirect(`/${locale}/my/submissions?notice=submitted`);
   } catch (error) {
     fail(locale, "/events/new", error);
   }
@@ -995,6 +1012,10 @@ export async function moderateAction(form: FormData): Promise<void> {
       if (chosen === null) throw new AppError(400, "Choose approve or decline");
     }
     if (kind === "business") verifyBusiness(user, text(form, "id"), chosen === true);
+    else if (kind === "business-claim") {
+      if (chosen === null) throw new AppError(400, "Choose approve or decline");
+      reviewBusinessClaim(user, text(form, "id"), chosen === true, text(form, "note") || undefined);
+    }
     else if (kind === "product") {
       if (approve !== "yes" && approve !== "no" && approve !== "unpublish") throw new AppError(400, "Choose publish, unpublish, or remove");
       moderateProduct(user, text(form, "id"), approve === "yes" ? "publish" : approve === "unpublish" ? "unpublish" : "remove");

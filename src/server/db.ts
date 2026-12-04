@@ -1468,8 +1468,8 @@ function applyHistory(db: DatabaseSync): void {
 
 function applyDesks(db: DatabaseSync): void {
   const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
-  if (applied.has("0010_desks")) return;
-  db.exec(`
+  if (!applied.has("0010_desks")) {
+    db.exec(`
     CREATE TABLE IF NOT EXISTS city_desks (
       id TEXT PRIMARY KEY,
       kind TEXT NOT NULL,
@@ -1493,7 +1493,28 @@ function applyDesks(db: DatabaseSync): void {
       PRIMARY KEY (user_id, kind)
     );
   `);
-  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0010_desks", new Date().toISOString());
+    db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0010_desks", new Date().toISOString());
+  }
+  if (!applied.has("0011_business_claims")) {
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS business_claims (
+      id TEXT PRIMARY KEY,
+      business_id TEXT NOT NULL REFERENCES businesses(id),
+      claimant_id TEXT NOT NULL REFERENCES users(id),
+      evidence TEXT NOT NULL,
+      contact_phone TEXT,
+      status TEXT NOT NULL DEFAULT 'submitted',
+      reviewer_id TEXT REFERENCES users(id),
+      review_note TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      decided_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_business_claims_business ON business_claims(business_id, status);
+    CREATE INDEX IF NOT EXISTS idx_business_claims_claimant ON business_claims(claimant_id, status);
+  `);
+    db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0011_business_claims", new Date().toISOString());
+  }
 }
 
 export function all<T>(sql: string, ...params: unknown[]): T[] {

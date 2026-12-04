@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
-import { HiddenLocale, Money, Notice, PageIntro, button } from "@/components/chrome";
+import { Field, HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { StatusPill } from "@/components/ui/StatusPill";
@@ -12,6 +12,7 @@ import { modules } from "@/server/city";
 import { coverageBySection } from "@/server/departments";
 import { adminOverviewAggregates } from "@/server/admin-overview";
 import { paymentProviderStatus } from "@/server/payments";
+import { listOpenBusinessClaims } from "@/server/commerce";
 
 export const metadata = { robots: { index: false, follow: false } };
 
@@ -218,6 +219,7 @@ export default async function AdminPage({
           <SectionHeading title="Moderation queues" as="h2" summary="Queues with nothing pending stay hidden. Declining or publishing uses the existing moderate actions." />
           <Queue title="Articles in review" rows={all("SELECT id, slug as title FROM articles WHERE status = 'in_review' LIMIT 20")} kind="article" locale={locale} />
           <Queue title="Businesses" rows={all("SELECT id, name as title FROM businesses WHERE status = 'pending' LIMIT 20")} kind="business" locale={locale} />
+          <ClaimQueue locale={locale} />
           <Queue title="Listings" rows={all("SELECT id, title FROM products WHERE listing_status IN ('pending', 'unpublished') LIMIT 20")} kind="product" locale={locale} />
           <Queue title="Published listings" rows={all("SELECT id, title FROM products WHERE listing_status = 'published' LIMIT 20")} kind="product" locale={locale} actions={[{ value: "unpublish", label: "Unpublish" }, { value: "no", label: "Remove" }]} />
           <Queue title="Campaigns" rows={all("SELECT id, title FROM advertising_campaigns WHERE approval_status = 'pending' LIMIT 20")} kind="campaign" locale={locale} />
@@ -265,6 +267,59 @@ function count(sql: string): number {
 function pendingDirectories(): Array<Record<string, unknown>> {
   return modules.flatMap((spec) =>
     all<Record<string, unknown>>(`SELECT id, ${spec.title} as title FROM ${spec.table} WHERE status = 'pending' AND deleted_at IS NULL LIMIT 8`).map((row) => ({ ...row, module: spec.key })),
+  );
+}
+
+function ClaimQueue({ locale }: { locale: string }) {
+  const rows = listOpenBusinessClaims(20);
+  if (!rows.length) return null;
+  return (
+    <section className="mb-2 glass-card space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-serif text-2xl">Business claims</h2>
+        <StatusPill tone="warn">{rows.length} pending</StatusPill>
+      </div>
+      <p className="text-sm text-muted">Approving transfers ownership and grants the business_owner role. Rejecting requires a reason.</p>
+      <ul className="space-y-3">
+        {rows.map((row) => (
+          <li key={String(row.id)} className="space-y-2 rounded-2xl bg-white/70 px-4 py-3 dark:bg-white/5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold">{String(row.title)}</p>
+                <p className="text-sm text-muted">
+                  Claimant {String(row.claimant_name)} · {String(row.created_at).slice(0, 19).replace("T", " ")}
+                </p>
+              </div>
+              <StatusPill tone="champagne">{String(row.status)}</StatusPill>
+            </div>
+            <p className="text-sm whitespace-pre-wrap">{String(row.evidence)}</p>
+            {row.contact_phone ? <p className="text-sm">Phone: {String(row.contact_phone)}</p> : null}
+            <div className="flex flex-wrap gap-2">
+              <form action={moderateAction} className="flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="kind" value="business-claim" />
+                <input type="hidden" name="id" value={String(row.id)} />
+                <input type="hidden" name="approve" value="yes" />
+                <Field label="Note (optional)">
+                  <input name="note" className={control} placeholder="Approval note" />
+                </Field>
+                <button className={button}>Approve claim</button>
+              </form>
+              <form action={moderateAction} className="flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="kind" value="business-claim" />
+                <input type="hidden" name="id" value={String(row.id)} />
+                <input type="hidden" name="approve" value="no" />
+                <Field label="Rejection reason">
+                  <input name="note" required className={control} placeholder="Why this claim was declined" />
+                </Field>
+                <button className={button}>Reject claim</button>
+              </form>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

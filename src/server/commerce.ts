@@ -6,7 +6,7 @@ import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { canPublishSection } from "./departments";
-import { requirePermission } from "./permissions";
+import { grantRole, requirePermission } from "./permissions";
 import { audit, indexDocument, removeIndex, track } from "./store";
 import { uniqueSlug } from "./editorial";
 import { notify } from "./alerts";
@@ -79,6 +79,170 @@ export function setBusinessHours(user: SessionUser, businessId: string, weekday:
     weekday,
     open,
     close,
+  );
+}
+
+const CLAIM_OPEN = new Set(["submitted", "under_review"]);
+
+export function submitBusinessClaim(
+  user: SessionUser,
+  businessId: string,
+  input: { evidence: string; contactPhone?: string },
+): string {
+  ensureReady();
+  assertActive(user);
+  const evidence = input.evidence.trim();
+  if (evidence.length < 20) throw new AppError(400, "Explain how you are authorised to manage this business (at least 20 characters)");
+  const business = get<{ id: string; owner_id: string; name: string; status: string }>(
+    "SELECT id, owner_id, name, status FROM businesses WHERE id = ? AND deleted_at IS NULL",
+    businessId,
+  );
+  if (!business || business.status !== "published") throw new AppError(404, "Business not found");
+  if (business.owner_id === user.id) throw new AppError(400, "You already manage this business");
+  const openMine = get<{ id: string }>(
+    "SELECT id FROM business_claims WHERE business_id = ? AND claimant_id = ? AND status IN ('submitted', 'under_review')",
+    businessId,
+    user.id,
+  );
+  if (openMine) throw new AppError(400, "You already have an open claim for this business");
+  const openOther = get<{ id: string; claimant_id: string }>(
+    "SELECT id, claimant_id FROM business_claims WHERE business_id = ? AND status IN ('submitted', 'under_review') LIMIT 1",
+    businessId,
+  );
+  if (openOther) throw new AppError(409, "Another claim is already under review for this business");
+  const id = newId();
+  const stamp = new Date().toISOString();
+  run(
+    `INSERT INTO business_claims (id, business_id, claimant_id, evidence, contact_phone, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'submitted', ?, ?)`,
+    id,
+    businessId,
+    user.id,
+    evidence.slice(0, 4000),
+    input.contactPhone?.trim() || null,
+    stamp,
+    stamp,
+  );
+  audit(user.id, "business.claim.submit", "business_claim", id, { businessId });
+  notify(business.owner_id, "business", "Business claim submitted", `Someone requested ownership of ${business.name}. An administrator will review the evidence.`, "/admin", "in_app");
+  notify(user.id, "business", "Claim received", `Your claim for ${business.name} was received and is waiting for review.`, "/my/submissions", "in_app");
+  return id;
+}
+
+export function reviewBusinessClaim(user: SessionUser, claimId: string, approve: boolean, note?: string): void {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "business.verify");
+  const claim = get<{
+    id: string;
+    business_id: string;
+    claimant_id: string;
+    status: string;
+  }>("SELECT id, business_id, claimant_id, status FROM business_claims WHERE id = ?", claimId);
+  if (!claim || !CLAIM_OPEN.has(claim.status)) throw new AppError(404, "Open claim not found");
+  const business = get<{ id: string; owner_id: string; name: string }>(
+    "SELECT id, owner_id, name FROM businesses WHERE id = ? AND deleted_at IS NULL",
+    claim.business_id,
+  );
+  if (!business) throw new AppError(404, "Business not found");
+  const stamp = new Date().toISOString();
+  const reviewNote = (note || "").trim().slice(0, 1000) || null;
+  transaction(() => {
+    if (approve) {
+      run(
+        "UPDATE business_claims SET status = 'approved', reviewer_id = ?, review_note = ?, decided_at = ?, updated_at = ? WHERE id = ?",
+        user.id,
+        reviewNote || "Ownership transferred after verified claim evidence.",
+        stamp,
+        stamp,
+        claim.id,
+      );
+      run(
+        "UPDATE businesses SET owner_id = ?, verification_status = 'verified', status = 'published', updated_at = ? WHERE id = ?",
+        claim.claimant_id,
+        stamp,
+        business.id,
+      );
+      run(
+        `UPDATE business_claims SET status = 'rejected', reviewer_id = ?, review_note = ?, decided_at = ?, updated_at = ?
+         WHERE business_id = ? AND id != ? AND status IN ('submitted', 'under_review')`,
+        user.id,
+        "Closed because another claim was approved.",
+        stamp,
+        stamp,
+        business.id,
+        claim.id,
+      );
+      grantRole(claim.claimant_id, "business_owner");
+    } else {
+      if (!reviewNote) throw new AppError(400, "Add a reason when rejecting a claim");
+      run(
+        "UPDATE business_claims SET status = 'rejected', reviewer_id = ?, review_note = ?, decided_at = ?, updated_at = ? WHERE id = ?",
+        user.id,
+        reviewNote,
+        stamp,
+        stamp,
+        claim.id,
+      );
+    }
+  });
+  audit(user.id, approve ? "business.claim.approve" : "business.claim.reject", "business_claim", claim.id, {
+    businessId: business.id,
+    previousOwner: business.owner_id,
+  });
+  notify(
+    claim.claimant_id,
+    "business",
+    approve ? "Business claim approved" : "Business claim rejected",
+    approve
+      ? `You now manage ${business.name} on Rustenburg Today.`
+      : `Your claim for ${business.name} was not approved. ${reviewNote || ""}`.trim(),
+    approve ? `/account/listings` : `/my/submissions`,
+    "in_app",
+  );
+  if (approve && business.owner_id !== claim.claimant_id) {
+    notify(
+      business.owner_id,
+      "business",
+      "Business ownership updated",
+      `Ownership of ${business.name} was transferred after a verified claim review.`,
+      `/account/listings`,
+      "in_app",
+    );
+  }
+}
+
+export function listOpenBusinessClaims(limit = 40): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT c.id, c.business_id, c.claimant_id, c.evidence, c.contact_phone, c.status, c.created_at,
+            b.name as title, b.slug as business_slug, p.display_name as claimant_name
+     FROM business_claims c
+     JOIN businesses b ON b.id = c.business_id
+     JOIN profiles p ON p.user_id = c.claimant_id
+     WHERE c.status IN ('submitted', 'under_review')
+     ORDER BY c.created_at ASC
+     LIMIT ?`,
+    limit,
+  );
+}
+
+export function openClaimForBusiness(businessId: string, userId?: string): { id: string; status: string; claimant_id: string } | null {
+  ensureReady();
+  if (userId) {
+    return (
+      get<{ id: string; status: string; claimant_id: string }>(
+        "SELECT id, status, claimant_id FROM business_claims WHERE business_id = ? AND claimant_id = ? AND status IN ('submitted', 'under_review')",
+        businessId,
+        userId,
+      ) || null
+    );
+  }
+  return (
+    get<{ id: string; status: string; claimant_id: string }>(
+      "SELECT id, status, claimant_id FROM business_claims WHERE business_id = ? AND status IN ('submitted', 'under_review') LIMIT 1",
+      businessId,
+    ) || null
   );
 }
 

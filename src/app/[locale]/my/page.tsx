@@ -56,6 +56,8 @@ export default async function MyRustenburgPage({
 
   const links: Array<{ href: string; label: string; hint: string }> = [
     { href: "/account/profile", label: "Profile", hint: "Name, photo and visibility" },
+    { href: "/submit", label: "Submission centre", hint: "Send news, events, businesses and listings for review" },
+    { href: "/my/submissions", label: "My submissions", hint: "Track review status for everything you submitted" },
     { href: "/saved", label: t(locale, "saved"), hint: "Items you bookmarked" },
     { href: "/account/notifications", label: "Notifications", hint: "Alerts and official news" },
     { href: "/education", label: "Learning & study", hint: "Schools, challenges and games" },

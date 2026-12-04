@@ -95,6 +95,17 @@ Callbacks:
 1. Set Paystack Railway secrets + `PAYMENT_PROVIDER=paystack` + `PAYMENT_MODE=sandbox`, then run one sandbox charge.
 2. Set OAuth provider credentials (Google and/or Apple and/or Facebook) after console setup.
 3. Set `BACKUP_OFFSITE_DIR` (+ optional `BACKUP_S3_*`) on the backup runner / Railway ops path.
-4. Editorial content fill + remaining department staff accounts (provisioning UI ready).
+4. Editorial content fill + remaining department staff accounts (Admin → Departments provisioning UI is ready — do not invent staff identities).
+5. Approve real business claims and role requests from Admin → Dashboard queues after genuine evidence arrives.
+6. Set commercial package prices only when ready — the platform must not invent prices or mark unpaid checkout as paid.
 
-Parent agent deploys to Railway — this handover does **not** run `railway deploy`.
+### Contributor ecosystem (shipped in code)
+
+- Public submission centre: `/{locale}/submit`
+- Contributor tracker: `/{locale}/my/submissions`
+- Business claim form: on each published business page → Admin queue “Business claims”
+- Migration: `0011_business_claims` (additive; does not reset production data)
+
+After Railway deploy, verify those three routes load and that Admin → Readiness shows live pending submission / claim counts (zeros are honest when empty).
+
+Parent agent deploys through the existing Railway workflow when that step is authorised.

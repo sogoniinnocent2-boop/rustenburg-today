@@ -113,12 +113,17 @@ function ReadinessDesk({ locale }: { locale: string }) {
         <StatusPill tone={snap.empty ? "warn" : "brand"}>{snap.empty} sections empty</StatusPill>
         <StatusPill tone={snap.desksUnassigned.length ? "warn" : "brand"}>{snap.desksUnassigned.length} desks unstaffed</StatusPill>
       </div>
-      <div className="grid gap-3 md:grid-cols-4 text-sm">
+      <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6 text-sm">
         <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Drafts</span><span className="font-serif text-3xl">{snap.drafts}</span></p>
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Pending review</span><span className="font-serif text-3xl">{snap.pendingSubmissions.total}</span></p>
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Business claims</span><span className="font-serif text-3xl">{snap.pendingClaims}</span></p>
         <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Upcoming events</span><span className="font-serif text-3xl">{snap.upcomingEvents}</span></p>
         <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Public notices</span><span className="font-serif text-3xl">{snap.publishedNotices}</span></p>
         <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Live offers</span><span className="font-serif text-3xl">{snap.liveOffers}</span></p>
       </div>
+      <p className="text-sm text-muted">
+        Pending breakdown: articles {snap.pendingSubmissions.articles}, businesses {snap.pendingSubmissions.businesses}, products {snap.pendingSubmissions.products}, jobs {snap.pendingSubmissions.jobs}, events {snap.pendingSubmissions.events}, notices {snap.pendingSubmissions.modules}, claims {snap.pendingSubmissions.claims}.
+      </p>
       {snap.hero.headline ? <p className="text-sm">Featured story: <strong>{snap.hero.headline}</strong></p> : <p className="text-sm text-muted">Set a Main Editorial story under Admin → Main story when an original is ready.</p>}
       <p className="text-sm">
         Featured business of the week: {snap.featuredBusiness ? "yes (featured=1)" : "none — feature a published business deliberately; random listings are not auto-promoted."}

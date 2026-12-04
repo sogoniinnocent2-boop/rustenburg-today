@@ -214,6 +214,8 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
       </div>
       <div className="flex flex-wrap gap-2 text-sm">
         <Link className={button} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/submit")}>Submission centre</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/my/submissions")}>My submissions</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community/new")}>Write a post</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/tickets")}>Tickets</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/education")}>Education</Link>

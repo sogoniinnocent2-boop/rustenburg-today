@@ -14,12 +14,12 @@ import { Still } from "@/components/still";
 import { ShareLink } from "@/components/share";
 import { getPost } from "@/server/community";
 import { getPodcast, getVideo } from "@/server/media";
-import { getBusiness, getProduct } from "@/server/commerce";
+import { getBusiness, getProduct, openClaimForBusiness } from "@/server/commerce";
 import { getCourse, getCreatorPost, getRecord, listEvents, listFixtures, listMenu, listPlayers, moduleKeyForSection, publicQuiz } from "@/server/city";
 import { get, all } from "@/server/db";
 import { storyIsFollowed } from "@/server/alerts";
 import { currentUser } from "@/server/session";
-import { applyAction, attendAction, bookmarkAction, cartAction, certificateAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
+import { applyAction, attendAction, bookmarkAction, cartAction, certificateAction, claimBusinessAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
 
 function TrackStory({ locale, kind, id, back, on }: { locale: string; kind: string; id: string; back: string; on: boolean }) {
   return (
@@ -297,6 +297,7 @@ export default async function DetailPage({
             </p>
           )}
         </section>
+        <BusinessClaimBlock locale={locale} slug={slug} businessId={String(business.id)} ownerId={String(business.owner_id)} userId={user?.id || null} />
       </div>
     );
   }
@@ -658,5 +659,85 @@ function TranslationDesk({ locale, articleId, back }: { locale: string; articleI
       <textarea name="body" required placeholder="Full article" className={control} rows={6} />
       <button className={button}>Save draft</button>
     </form>
+  );
+}
+
+function BusinessClaimBlock({
+  locale,
+  slug,
+  businessId,
+  ownerId,
+  userId,
+}: {
+  locale: string;
+  slug: string;
+  businessId: string;
+  ownerId: string;
+  userId: string | null;
+}) {
+  if (userId && userId === ownerId) {
+    return (
+      <section className="glass-card space-y-2 p-4">
+        <SectionHeading title="You manage this listing" as="h2" summary="Update details from your listings desk. Ownership transfers only through reviewed claims." />
+        <Link className="font-semibold text-emerald" href={localePath(locale, "/account/listings")}>
+          Open business listings
+        </Link>
+      </section>
+    );
+  }
+  const openMine = userId ? openClaimForBusiness(businessId, userId) : null;
+  const openAny = openClaimForBusiness(businessId);
+  return (
+    <section className="space-y-2">
+      <SectionHeading
+        title="Claim this business"
+        as="h2"
+        summary="Submit evidence that you are authorised to manage this listing. Ownership does not change until an administrator or verifier approves the claim."
+      />
+      {!userId ? (
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, `/auth/sign-in?next=/business/${slug}`)}>
+            Sign in
+          </Link>{" "}
+          to start a claim.
+        </p>
+      ) : openMine ? (
+        <p className="glass-card p-4 text-sm">
+          Your claim is <StatusPill tone="champagne">{openMine.status}</StatusPill>. Track it under{" "}
+          <Link className="font-semibold text-emerald" href={localePath(locale, "/my/submissions")}>
+            My submissions
+          </Link>
+          .
+        </p>
+      ) : openAny ? (
+        <p className="glass-card p-4 text-sm text-muted">
+          Another claim is already under review for this business. A second open claim is not accepted until that review finishes.
+        </p>
+      ) : (
+        <form action={claimBusinessAction} className="glass-card max-w-xl space-y-3 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="id" value={businessId} />
+          <input type="hidden" name="slug" value={slug} />
+          <Field label="Evidence of authority">
+            <textarea
+              name="evidence"
+              required
+              minLength={20}
+              rows={5}
+              className={control}
+              placeholder="Company registration, lease, letter of authority, or other proof that you manage this business."
+            />
+          </Field>
+          <Field label={t(locale, "phone")}>
+            <input name="phone" className={control} placeholder="Contact number for verification" />
+          </Field>
+          <label className="flex gap-2 text-sm">
+            <input type="checkbox" name="consent" value="yes" required />
+            I confirm this claim is truthful and I am authorised to manage this business.
+          </label>
+          <button className={button}>Submit claim</button>
+        </form>
+      )}
+    </section>
   );
 }

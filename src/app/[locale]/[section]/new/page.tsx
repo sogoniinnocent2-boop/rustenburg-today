@@ -131,21 +131,46 @@ function JobForm({ locale }: { locale: string }) {
   return (
     <form action={jobAction} className="space-y-3">
       {common(locale)}
-      <Field label={t(locale, "title")}><input name="title" className={control} required /></Field>
-      <Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field>
-      <Field label={t(locale, "category")}>
+      <Field label="Job title"><input name="title" className={control} required /></Field>
+      <Field label="Employer and role description">
+        <textarea name="description" className={control} required rows={8} placeholder="Employer name, duties, requirements, location, and how to apply (email, link or in person)." />
+      </Field>
+      <Field label="Employment type">
         <select name="jobType" className={control}>{["full-time", "part-time", "temporary", "casual", "apprenticeship", "internship", "learnership", "mining", "government", "graduate", "remote", "freelance", "youth", "volunteer"].map((type) => <option key={type}>{type}</option>)}</select>
       </Field>
       <Field label="Opportunity kind">
         <select name="jobKind" className={control}>{["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"].map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
       </Field>
       <Field label="Closing date"><input name="closing" type="date" className={control} /></Field>
+      <p className="text-sm text-muted">Include requirements and the application method in the description. Vacancies stay pending until an authorised reviewer publishes them. Do not invent openings.</p>
       <button className={button}>{t(locale, "submit")}</button>
     </form>
   );
 }
 function BusinessForm({ locale }: { locale: string }) {
-  return <form action={businessAction} className="space-y-3">{common(locale)}<Field label={t(locale, "name")}><input name="name" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "category")}><select name="category" className={control}>{businessCategories().map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></Field><Field label={t(locale, "phone")}><input name="phone" className={control} /></Field><button className={button}>{t(locale, "submit")}</button></form>;
+  return (
+    <form action={businessAction} className="space-y-3">
+      {common(locale)}
+      <Field label={t(locale, "name")}><input name="name" className={control} required minLength={2} /></Field>
+      <Field label={t(locale, "description")}><textarea name="description" className={control} required minLength={12} rows={5} placeholder="What the business offers in Rustenburg" /></Field>
+      <Field label={t(locale, "category")}>
+        <select name="category" className={control}>
+          {businessCategories().map((item) => (
+            <option key={item.slug} value={item.slug}>{item.name}</option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Physical address"><input name="address" className={control} placeholder="Street, suburb, Rustenburg" /></Field>
+      <Field label={t(locale, "phone")}><input name="phone" className={control} /></Field>
+      <Field label="Website"><input name="website" className={control} placeholder="https://" /></Field>
+      <label className="flex gap-2 text-sm">
+        <input type="checkbox" name="consent" value="yes" required />
+        I confirm this information is accurate and I am authorised to register this business.
+      </label>
+      <p className="text-sm text-muted">The listing stays pending until verification. Claiming an existing directory entry uses the business page Claim form instead.</p>
+      <button className={button}>{t(locale, "submit")}</button>
+    </form>
+  );
 }
 function ProductForm({ locale }: { locale: string }) {
   return <form action={productAction} className="space-y-3">{common(locale)}<Field label={t(locale, "title")}><input name="title" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "price")}><input name="price" className={control} required placeholder="250.00" /></Field><Field label="Condition"><select name="condition" className={control}><option value="new">New</option><option value="used">Used</option></select></Field><Field label={t(locale, "category")}><select name="category" className={control}>{marketplaceCategories().map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></Field><Field label="Photo"><input type="file" name="image" accept="image/*" /></Field><button className={button}>{t(locale, "submit")}</button></form>;
@@ -157,7 +182,20 @@ function CourseForm({ locale }: { locale: string }) {
   return <form action={courseAction} className="space-y-3">{common(locale)}<Field label={t(locale, "title")}><input name="title" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "price")}><input name="price" className={control} placeholder="0" /></Field><button className={button}>{t(locale, "submit")}</button></form>;
 }
 function EventForm({ locale }: { locale: string }) {
-  return <form action={eventAction} className="space-y-3">{common(locale)}<Field label={t(locale, "title")}><input name="title" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "category")}><input name="category" className={control} required /></Field><Field label="Start"><input type="datetime-local" name="start" className={control} required /></Field><Field label="Venue"><input name="venue" className={control} /></Field><button className={button}>{t(locale, "submit")}</button></form>;
+  return (
+    <form action={eventAction} className="space-y-3">
+      {common(locale)}
+      <Field label="Event name"><input name="title" className={control} required /></Field>
+      <Field label={t(locale, "description")}>
+        <textarea name="description" className={control} required rows={6} placeholder="What happens, who organises it, free or paid entry, and booking details if any." />
+      </Field>
+      <Field label="Event category"><input name="category" className={control} required placeholder="music, sport, community, market" /></Field>
+      <Field label="Start"><input type="datetime-local" name="start" className={control} required /></Field>
+      <Field label="Venue"><input name="venue" className={control} placeholder="Place name and suburb" /></Field>
+      <p className="text-sm text-muted">Ticket sales stay disabled until Paystack is configured. Events remain pending until an authorised reviewer publishes them.</p>
+      <button className={button}>{t(locale, "submit")}</button>
+    </form>
+  );
 }
 function MediaForm({ locale, section }: { locale: string; section: string }) {
   const intent = section === "tv" ? "video" : section === "music" ? "music" : section === "talent" ? "talent" : section === "radio" ? "song" : "podcast";

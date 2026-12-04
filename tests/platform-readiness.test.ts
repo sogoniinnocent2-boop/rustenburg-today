@@ -20,6 +20,8 @@ test("platformReadiness reports honest empty inventory and staffing gaps", () =>
   assert.ok(snap.desksUnassigned.length <= manageableSections().length);
   assert.equal(snap.featuredBusiness, false);
   assert.equal(snap.hero.hasLiveMainEditorial, false);
+  assert.equal(snap.pendingSubmissions.total, 0);
+  assert.equal(snap.pendingClaims, 0);
 });
 
 test("business of the week never falls back to a random listing", () => {

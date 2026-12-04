@@ -4,6 +4,7 @@ import { coverageBySection } from "./departments";
 import { get } from "./db";
 import { ensureReady } from "./init";
 import { getMainEditorialStory } from "./newsedition";
+import { pendingSubmissionCounts } from "./submissions";
 
 function count(sql: string, ...params: unknown[]): number {
   return Number(get<{ c: number }>(sql, ...params)?.c ?? 0);
@@ -196,6 +197,8 @@ export type PlatformReadiness = {
   upcomingEvents: number;
   publishedNotices: number;
   liveOffers: number;
+  pendingSubmissions: ReturnType<typeof pendingSubmissionCounts>;
+  pendingClaims: number;
 };
 
 /** Live ops snapshot for Admin → Readiness — counts only, never invents content. */
@@ -204,6 +207,7 @@ export function platformReadiness(): PlatformReadiness {
   const inventory = publicSectionInventory();
   const coverage = coverageBySection();
   const now = new Date().toISOString();
+  const pending = pendingSubmissionCounts();
   return {
     hero: editorialHeroStatus(),
     sections: inventory,
@@ -221,5 +225,7 @@ export function platformReadiness(): PlatformReadiness {
       "SELECT COUNT(*) as c FROM deals WHERE status = 'published' AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at >= ?)",
       now,
     ),
+    pendingSubmissions: pending,
+    pendingClaims: pending.claims,
   };
 }

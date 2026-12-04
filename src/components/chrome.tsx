@@ -200,7 +200,7 @@ export function Breadcrumbs({ locale, path }: { locale: Locale; path: string }) 
 const footerColumns: Array<[MessageKey, Array<[string, MessageKey]>]> = [
   ["footer.explore", [["/news", "dept.news"], ["/map", "nav.discover"], ["/desks", "nav.cityDesks"], ["/tickets", "nav.tickets"], ["/events", "dept.events"], ["/tourism", "dept.tourism"], ["/history/rustenburg", "footer.story"]]],
   ["footer.business", [["/business", "footer.directory"], ["/marketplace", "dept.marketplace"], ["/property", "dept.property"], ["/jobs", "dept.jobs"], ["/advertising", "footer.advertise"]]],
-  ["footer.community", [["/learn", "dept.learn"], ["/community", "dept.community"], ["/sports", "dept.sports"], ["/notices", "dept.notices"], ["/safetrack", "nav.safetrack"]]],
+  ["footer.community", [["/learn", "dept.learn"], ["/community", "dept.community"], ["/sports", "dept.sports"], ["/notices", "dept.notices"], ["/submit", "submit"], ["/safetrack", "nav.safetrack"]]],
   ["footer.brand", [["/about", "about"], ["/contact", "contact"], ["/ask", "ask.title"], ["/features", "footer.help"], ["/legal/guidelines", "guidelines"]]],
 ];
 
