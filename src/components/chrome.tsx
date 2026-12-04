@@ -209,7 +209,7 @@ const footerColumns: Array<[MessageKey, Array<[string, MessageKey]>]> = [
   ["footer.explore", [["/news", "dept.news"], ["/map", "nav.discover"], ["/desks", "nav.cityDesks"], ["/tickets", "nav.tickets"], ["/events", "dept.events"], ["/tourism", "dept.tourism"], ["/history/rustenburg", "footer.story"]]],
   ["footer.business", [["/business", "footer.directory"], ["/marketplace", "dept.marketplace"], ["/property", "dept.property"], ["/jobs", "dept.jobs"], ["/advertising", "footer.advertise"]]],
   ["footer.community", [["/learn", "dept.learn"], ["/community", "dept.community"], ["/sports", "dept.sports"], ["/notices", "dept.notices"], ["/safetrack", "nav.safetrack"]]],
-  ["footer.brand", [["/about", "about"], ["/ask", "ask.title"], ["/features", "footer.help"], ["/legal/guidelines", "guidelines"]]],
+  ["footer.brand", [["/about", "about"], ["/contact", "contact"], ["/ask", "ask.title"], ["/features", "footer.help"], ["/legal/guidelines", "guidelines"]]],
 ];
 
 export function Footer({ locale, user }: { locale: string; user: SessionUser | null }) {
@@ -238,6 +238,7 @@ export function Footer({ locale, user }: { locale: string; user: SessionUser | n
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/15 px-6 py-4 text-sm">
         <span>© {new Date().getFullYear()} {t(locale, "brand")} · {t(locale, "footer.credit")}</span>
         <Link href={localePath(locale, "/about")}>{t(locale, "about")}</Link>
+        <Link href={localePath(locale, "/contact")}>{t(locale, "contact")}</Link>
         <Link href={localePath(locale, "/legal/privacy")}>{t(locale, "privacy")}</Link>
         <Link href={localePath(locale, "/legal/terms")}>{t(locale, "terms")}</Link>
         <Link href={localePath(locale, "/legal/guidelines")}>{t(locale, "guidelines")}</Link>

@@ -1,0 +1,35 @@
+{
+    "prodCounts":  {
+                       "value":  "{\n  \"users\": 4,\n  \"articlesPub\": 8,\n  \"articlesDemo\": 0,\n  \"articlesByDepartment\": 8,\n  \"articlesPublishedDept\": 8,\n  \"businesses\": 0,\n  \"products\": 0,\n  \"jobs\": 0,\n  \"events\": 0,\n  \"campaignsLive\": 0,\n  \"campaignsPending\": 0,\n  \"paymentsVerified\": 0,\n  \"orders\": 0,\n  \"plans\": 0,\n  \"posts\": 0,\n  \"assignments\": 96,\n  \"deskUsers\": 3,\n  \"podcasts\": 0,\n  \"videos\": 0,\n  \"properties\": 0\n}",
+                       "PSPath":  "C:\\Users\\cash\\OneDrive\\Music\\Rustenburg Today\\evidence\\functional-audit\\prod-content-counts.json",
+                       "PSParentPath":  "C:\\Users\\cash\\OneDrive\\Music\\Rustenburg Today\\evidence\\functional-audit",
+                       "PSChildName":  "prod-content-counts.json",
+                       "PSDrive":  {
+                                       "CurrentLocation":  "Users\\cash\\OneDrive\\Music\\Rustenburg Today",
+                                       "Name":  "C",
+                                       "Provider":  "Microsoft.PowerShell.Core\\FileSystem",
+                                       "Root":  "C:\\",
+                                       "Description":  "Windows",
+                                       "MaximumSize":  null,
+                                       "Credential":  "System.Management.Automation.PSCredential",
+                                       "DisplayRoot":  null
+                                   },
+                       "PSProvider":  {
+                                          "ImplementingType":  "Microsoft.PowerShell.Commands.FileSystemProvider",
+                                          "HelpFile":  "System.Management.Automation.dll-Help.xml",
+                                          "Name":  "FileSystem",
+                                          "PSSnapIn":  "Microsoft.PowerShell.Core",
+                                          "ModuleName":  "Microsoft.PowerShell.Core",
+                                          "Module":  null,
+                                          "Description":  "",
+                                          "Capabilities":  52,
+                                          "Home":  "C:\\Users\\cash",
+                                          "Drives":  "C"
+                                      },
+                       "ReadCount":  1
+                   },
+    "stamped":  "2026-12-03T20:24:27.1805277Z",
+    "contact":  "/en/contact -\u003e 404",
+    "foodSportsRetry":  "200 OK",
+    "unitTests":  "63/63"
+}

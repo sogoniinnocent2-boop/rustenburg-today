@@ -4,7 +4,7 @@ import { sections } from "@/lib/sections";
 export default function sitemap(): MetadataRoute.Sitemap {
   const site = (process.env.NEXT_PUBLIC_SITE_URL || "https://www.rustenburgtoday.co.za").replace(/\/$/, "");
   const locales = ["en", "tn", "af"] as const;
-  const staticPaths = ["", "/news", "/news/official", "/search", "/auth/sign-in", "/auth/sign-up", "/legal/terms", "/legal/privacy"];
+  const staticPaths = ["", "/news", "/news/official", "/search", "/auth/sign-in", "/auth/sign-up", "/about", "/contact", "/legal/terms", "/legal/privacy", "/legal/guidelines"];
   const entries: MetadataRoute.Sitemap = [];
   for (const locale of locales) {
     for (const path of staticPaths) {

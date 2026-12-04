@@ -113,7 +113,13 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
   if (key === "weather") return weatherReport(url);
   if (key === "health") {
     const users = get<{ count: number }>("SELECT COUNT(*) as count FROM users");
-    return json({ service: "rustenburg-today", database: "ok", users: users?.count ?? 0 });
+    const usersActive = get<{ count: number }>("SELECT COUNT(*) as count FROM users WHERE status = 'active'");
+    return json({
+      service: "rustenburg-today",
+      database: "ok",
+      users: users?.count ?? 0,
+      usersActive: usersActive?.count ?? 0,
+    });
   }
   if (key === "search/suggest") return json(searchSuggest(url.searchParams.get("q") || ""));
   if (key === "search") {
