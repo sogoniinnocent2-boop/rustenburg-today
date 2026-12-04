@@ -292,10 +292,16 @@ export function listAdvertiserCampaigns(userId: string): Array<Record<string, un
   );
 }
 
+/** Counts only recorded viewable impressions and click events — never estimates. */
 export function campaignStats(id: string): { impressions: number; clicks: number; ctr: number } {
   ensureReady();
-  const impressions = get<{ count: number }>("SELECT COUNT(*) as count FROM advertising_events WHERE campaign_id = ? AND event_type = 'impression'", id)?.count ?? 0;
-  const clicks = get<{ count: number }>("SELECT COUNT(*) as count FROM advertising_events WHERE campaign_id = ? AND event_type = 'click'", id)?.count ?? 0;
+  const impressions =
+    get<{ count: number }>(
+      "SELECT COUNT(*) as count FROM advertising_events WHERE campaign_id = ? AND event_type = 'impression' AND viewable = 1",
+      id,
+    )?.count ?? 0;
+  const clicks =
+    get<{ count: number }>("SELECT COUNT(*) as count FROM advertising_events WHERE campaign_id = ? AND event_type = 'click'", id)?.count ?? 0;
   return { impressions, clicks, ctr: impressions ? Math.round((clicks / impressions) * 1000) / 10 : 0 };
 }
 

@@ -53,7 +53,11 @@ test("property slug page exposes viewing request form wiring", () => {
   assert.match(source, /Request a viewing/);
   assert.match(source, /datetime-local/);
   assert.match(source, /section === "property"/);
-  assert.match(source, /Sign in to request a viewing/);
+  assert.match(source, /Sign in/);
+  assert.match(source, /request a viewing or a stay/);
+  assert.match(source, /SectionHeading/);
+  assert.match(source, /StatusPill/);
+  assert.match(source, /Account → Listings/);
 });
 
 test("published property accepts a viewing request; unpublished does not", () => {

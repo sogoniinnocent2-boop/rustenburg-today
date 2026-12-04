@@ -15,7 +15,7 @@ import { listConversations, listMessages, listOwnedEnquiries, pointsBalance } fr
 import { followedStories, followedTopics, listNotifications, officialNewsSubscribed } from "@/server/alerts";
 import { listApplications } from "@/server/city";
 import { listRewardOffers } from "@/server/city";
-import { listAdvertiserCampaigns } from "@/server/commerce";
+import { campaignStats, listAdvertiserCampaigns } from "@/server/commerce";
 import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
@@ -94,7 +94,7 @@ function Advertisements({ locale, userId }: { locale: string; userId: string }) 
       <EmptyState
         locale={locale}
         title="No advertising campaigns"
-        hint="Campaign rows appear after you submit an advertisement. Impressions and clicks stay at zero until the live campaign records activity."
+        hint="Campaign rows appear after you submit an advertisement. Impressions and clicks stay at zero until the live campaign records viewable activity."
         createHref="/advertising"
         createLabel="Advertising desk"
       />
@@ -103,25 +103,41 @@ function Advertisements({ locale, userId }: { locale: string; userId: string }) 
   return (
     <div className="space-y-3">
       <PaymentGateNotice />
-      <SectionHeading title="Your campaigns" as="h2" summary="Approval and payment status come from advertising_campaigns — nothing is marked paid on this page." />
-      {campaigns.map((item) => (
-        <article key={String(item.id)} className="glass-card space-y-2 p-4">
-          <div className="flex flex-wrap gap-2">
-            <StatusPill tone="champagne">{String(item.campaign_kind)}</StatusPill>
-            <StatusPill tone={String(item.payment_status) === "paid" ? "accent" : "warn"}>{String(item.payment_status)}</StatusPill>
-            <StatusPill tone="neutral">{String(item.approval_status)}</StatusPill>
-          </div>
-          <h2 className="font-serif text-2xl">{String(item.title)}</h2>
-          <p className="text-sm text-muted">{String(item.placement)} · {String(item.start_date)} – {String(item.end_date)}</p>
-          <p className="text-sm">{t(locale, "impressions")}: {String(item.impressions)} · {t(locale, "clicks")}: {String(item.clicks)}</p>
-          {String(item.payment_status) === "unpaid" ? (
-            <div className="mt-3">
-              <p className="mb-2 text-sm text-muted">This campaign stays unpaid until the payment provider confirms the charge.</p>
-              <PaystackPayForm locale={locale} referenceType="campaign" referenceId={String(item.id)} returnPath="/account/advertisements" />
+      <SectionHeading
+        title="Your campaigns"
+        as="h2"
+        summary="Approval and payment status come from advertising_campaigns. Payment becomes verified only after Paystack (or an admin waiver) — this page never invents paid."
+      />
+      {campaigns.map((item) => {
+        const payment = String(item.payment_status);
+        const paymentOk = payment === "verified" || payment === "waived";
+        const stats = campaignStats(String(item.id));
+        return (
+          <article key={String(item.id)} className="glass-card space-y-2 p-4">
+            <div className="flex flex-wrap gap-2">
+              <StatusPill tone="champagne">{String(item.campaign_kind)}</StatusPill>
+              <StatusPill tone={paymentOk ? "accent" : "warn"}>{payment}</StatusPill>
+              <StatusPill tone={String(item.approval_status) === "approved" ? "brand" : "neutral"}>{String(item.approval_status)}</StatusPill>
+              <StatusPill tone={String(item.status) === "live" ? "accent" : "neutral"}>{String(item.status)}</StatusPill>
             </div>
-          ) : null}
-        </article>
-      ))}
+            <h2 className="font-serif text-2xl">{String(item.title)}</h2>
+            <p className="text-sm text-muted">{String(item.placement)} · {String(item.start_date)} – {String(item.end_date)}</p>
+            <p className="text-sm">
+              {t(locale, "impressions")}: {stats.impressions} · {t(locale, "clicks")}: {stats.clicks}
+              {stats.impressions ? ` · CTR ${stats.ctr}%` : ""}
+            </p>
+            <p className="text-xs text-muted">
+              Counts are real advertising_events only (viewable impressions and clicks). Zeros mean no recorded activity yet — not an estimate.
+            </p>
+            {payment === "unpaid" ? (
+              <div className="mt-3">
+                <p className="mb-2 text-sm text-muted">This campaign stays unpaid until the payment provider confirms the charge.</p>
+                <PaystackPayForm locale={locale} referenceType="campaign" referenceId={String(item.id)} returnPath="/account/advertisements" />
+              </div>
+            ) : null}
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -672,19 +688,27 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
     userId,
   );
   const viewings = listOwnerViewingRequests(userId, 20);
+  const pendingViewings = viewings.filter((row) => row.status === "requested").length;
   return (
     <div className="space-y-6">
+      <SectionHeading
+        title="Your listings"
+        as="h2"
+        summary="Business, marketplace and property rows you own. Status pills reflect stored review state — nothing here marks a payment paid."
+      />
       <section className="space-y-2">
-        <h2 className="font-serif text-2xl">Business directory</h2>
+        <SectionHeading title="Business directory" as="h3" summary="Directory registrations you own. News wires are never registered as businesses." />
         {businesses.length ? (
           <ul className="space-y-2">
             {businesses.map((row) => (
-              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+              <li key={row.id} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3">
                 <Link className="font-semibold" href={localePath(locale, `/business/${row.slug}`)}>
                   {row.name}
                 </Link>
-                {" · "}
-                {row.status} · {row.verification_status}
+                <span className="flex flex-wrap gap-2">
+                  <StatusPill tone={row.status === "published" ? "brand" : "neutral"}>{row.status}</StatusPill>
+                  <StatusPill tone={row.verification_status === "verified" ? "accent" : "warn"}>{row.verification_status}</StatusPill>
+                </span>
               </li>
             ))}
           </ul>
@@ -693,16 +717,15 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
         )}
       </section>
       <section className="space-y-2">
-        <h2 className="font-serif text-2xl">Marketplace listings</h2>
+        <SectionHeading title="Marketplace listings" as="h3" summary="Products you listed for sale. Checkout stays unpaid until Paystack verifies." />
         {products.length ? (
           <ul className="space-y-2">
             {products.map((row) => (
-              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+              <li key={row.id} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3">
                 <Link className="font-semibold" href={localePath(locale, `/marketplace/${row.slug}`)}>
                   {row.title}
                 </Link>
-                {" · "}
-                {row.status}
+                <StatusPill tone={row.status === "published" ? "accent" : "warn"}>{row.status}</StatusPill>
               </li>
             ))}
           </ul>
@@ -711,16 +734,15 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
         )}
       </section>
       <section className="space-y-2">
-        <h2 className="font-serif text-2xl">Property listings</h2>
+        <SectionHeading title="Property listings" as="h3" summary="Your property rows. Public board shows published listings only." />
         {properties.length ? (
           <ul className="space-y-2">
             {properties.map((row) => (
-              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+              <li key={row.id} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3">
                 <Link className="font-semibold" href={localePath(locale, `/property/${row.id}`)}>
                   {row.title}
                 </Link>
-                {" · "}
-                {row.status}
+                <StatusPill tone={row.status === "published" ? "accent" : "warn"}>{row.status}</StatusPill>
               </li>
             ))}
           </ul>
@@ -729,14 +751,20 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
         )}
       </section>
       <section className="space-y-2">
-        <h2 className="font-serif text-2xl">Viewing requests</h2>
+        <SectionHeading title="Viewing requests" as="h3" summary="Schedule or decline buyer viewing requests on properties you own." />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={viewings.length ? "brand" : "neutral"}>{viewings.length} total</StatusPill>
+          {pendingViewings ? <StatusPill tone="warn">{pendingViewings} awaiting response</StatusPill> : null}
+        </div>
         {viewings.length ? (
           <ul className="space-y-3">
             {viewings.map((row) => (
-              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
-                <p>
-                  {row.property_title} · {row.status} · {row.requested_for}
-                </p>
+              <li key={row.id} className="glass-card space-y-2 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">{row.property_title}</p>
+                  <StatusPill tone={row.status === "scheduled" ? "accent" : row.status === "declined" ? "neutral" : "warn"}>{row.status}</StatusPill>
+                  <span className="text-muted">{row.requested_for}</span>
+                </div>
                 {row.note ? <p className="text-muted">{row.note}</p> : null}
                 {row.status === "requested" ? (
                   <div className="mt-2 flex flex-wrap gap-2">

@@ -25,8 +25,8 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 | --- | --- | --- |
 | Admin dashboard polish | TODO | |
 | Department provisioning UX | TODO | 29 desks need staff accounts (not broken auth) |
-| Ticketing lifecycle | TODO | Paystack secrets BLOCKED for live charge |
-| Property / business / marketplace / ads | TODO | |
+| Ticketing lifecycle | IN_PROGRESS | Organiser desk UX (ticket type select for complimentary, EmptyState/SectionHeading/StatusPill); live charge still BLOCKED on Paystack secrets |
+| Property / business / marketplace / ads | IN_PROGRESS | Catalogue sections use EmptyState/SectionHeading/StatusPill; `CATALOGUE_SECTIONS` excludes wires from business/marketplace/property/ads; cart checkout empty/error polish; ad reporting = real viewable impressions/clicks only (`campaignStats`); campaign payment pills use verified/waived (not invented paid). Evidence: `tests/campaign-unpaid.test.ts`, `tests/property-viewing.test.ts`, `tests/subscriptions-cart-education.test.ts` |
 | Analytics / email / SEO / security | DONE | Privacy collect `POST /api/v1/analytics/collect` + admin real aggregates; robots/sitemap/noindex for private shells; OAuth buttons hidden until configured; email brand templates (SMTP optional). Evidence: `tests/ops-seo-analytics.test.ts`, `tests/responsive-layout.test.ts` |
 | E2E 28 journeys | TODO | |
 | Production deploy + smoke | TODO | Use `railway up` (GitHub push alone does not ship image) |

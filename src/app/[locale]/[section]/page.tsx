@@ -5,6 +5,8 @@ import { sectionBySlug } from "@/lib/sections";
 import { divisionForSlug } from "@/lib/divisions";
 import { Empty, HiddenLocale, Money, PageIntro, StoryCard, When, button, control } from "@/components/chrome";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { PaymentGateNotice } from "@/components/paystack-pay";
 import { listCorrections, listDepartmentStories } from "@/server/editorial";
 import { listDrafts, listPosts } from "@/server/community";
@@ -300,7 +302,16 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
     const categories = marketplaceCategories();
     return (
       <div className="space-y-4">
+        <SectionHeading
+          title="Marketplace catalogue"
+          as="h2"
+          summary="Published products only. News wires never appear here. Checkout creates unpaid orders until Paystack verifies."
+        />
         <PaymentGateNotice />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={products.length ? "brand" : "neutral"}>{products.length} listing{products.length === 1 ? "" : "s"}</StatusPill>
+          <StatusPill tone="champagne">Commission {fees.marketplaceCommissionPercent}%</StatusPill>
+        </div>
         <p className="text-sm text-muted">
           Platform commission after verified payment: {fees.marketplaceCommissionPercent}% ({fees.marketplaceCommissionBps} bps). Seller net is recorded as an owed payout stub — never auto-paid.
         </p>
@@ -409,10 +420,20 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
   if (section === "business") {
     const rows = listBusinesses(category);
     const categories = businessCategories();
+    const verifiedCount = rows.filter((row) => row.verification_status === "verified").length;
     return (
       <div className="space-y-4">
+        <SectionHeading
+          title="Business directory"
+          as="h2"
+          summary="Published businesses from the directory only — SAnews wires and department headlines are never listed as businesses."
+        />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={rows.length ? "brand" : "neutral"}>{rows.length} published</StatusPill>
+          <StatusPill tone={verifiedCount ? "accent" : "champagne"}>{verifiedCount} verified</StatusPill>
+        </div>
         <p className="text-sm text-muted">
-          Only verified published businesses appear below — not news wires or department headlines.
+          Only published directory rows appear below. Register a business to apply; verification is separate from news publishing.
         </p>
         {categories.length ? (
           <p className="flex flex-wrap gap-2 text-sm">
@@ -440,7 +461,16 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
     const products = adProducts();
     return (
       <div className="space-y-4">
+        <SectionHeading
+          title="Advertising products"
+          as="h2"
+          summary="Book a placement product. Campaigns stay unpaid until Paystack verifies (or an admin waives). Impressions and clicks count only after a live campaign records viewable activity."
+        />
         <PaymentGateNotice />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={products.length ? "brand" : "neutral"}>{products.length} product{products.length === 1 ? "" : "s"}</StatusPill>
+          <StatusPill tone="warn">No invented paid campaigns</StatusPill>
+        </div>
         <p className="text-sm text-muted">
           Campaigns stay submitted and unpaid until an administrator approves them and Paystack verifies payment (or an admin waives payment). This catalogue never invents a live paid campaign.
         </p>
@@ -530,14 +560,52 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
   }
   if (section === "property") {
     const rows = listRecords("property");
+    const featuredCount = rows.filter((row) => Number(row.featured || 0) === 1).length;
     return (
       <div className="space-y-4">
-        <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered. Owners respond from Account → Listings.</p>
-        {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed. Manage viewing requests in <Link className="font-semibold" href={localePath(locale, "/account/listings")}>your listings</Link>.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
+        <SectionHeading
+          title="Property board"
+          as="h2"
+          summary="Published listings only. Open one to request a viewing or a stay. Owners respond from Account → Listings — this board never invents availability."
+        />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={rows.length ? "brand" : "neutral"}>{rows.length} published</StatusPill>
+          {featuredCount ? <StatusPill tone="champagne">{featuredCount} featured</StatusPill> : null}
+        </div>
+        <p className="text-sm text-muted">A new listing stays off this page until it is reviewed. The price is the one the owner entered.</p>
+        {userId ? (
+          <p className="text-sm">
+            <Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>
+            . Manage viewing requests in{" "}
+            <Link className="font-semibold" href={localePath(locale, "/account/listings")}>your listings</Link>.
+          </p>
+        ) : (
+          <p className="text-sm">
+            <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or{" "}
+            <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.
+          </p>
+        )}
         {rows.length
-          ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined }))
+          ? grid(locale, rows, (item) => ({
+              href: `/property/${item.id}`,
+              title: String(item.title || item.name),
+              excerpt: String(item.description || ""),
+              meta: [
+                item.price_cents ? formatRand(item.price_cents) : "",
+                item.listing_type ? String(item.listing_type) : "",
+                Number(item.featured || 0) === 1 ? "Featured" : "",
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined,
+            }))
           : (
-            <EmptyState locale={locale} title="No published properties yet" hint="Listings appear after review. Viewing and stay requests open from each listing page." createHref="/property/new" createLabel="List a property" />
+            <EmptyState
+              locale={locale}
+              title="No published properties yet"
+              hint="Listings appear after review. Viewing and stay requests open from each listing page."
+              createHref="/property/new"
+              createLabel="List a property"
+            />
           )}
       </div>
     );

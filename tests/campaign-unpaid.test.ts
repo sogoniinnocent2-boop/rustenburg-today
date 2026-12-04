@@ -8,7 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { before, test } from "node:test";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
-import { createCampaign, listAdvertiserCampaigns, liveCampaigns, reviewCampaign } from "../src/server/commerce";
+import { campaignStats, createCampaign, listAdvertiserCampaigns, liveCampaigns, recordAdEvent, reviewCampaign, verifyCampaignPayment } from "../src/server/commerce";
 import { get } from "../src/server/db";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole } from "../src/server/permissions";
@@ -76,7 +76,42 @@ test("createCampaign leaves payment_status unpaid and appears on advertiser list
 test("account advertisements tab wires Paystack CTA for unpaid campaigns", () => {
   assert.equal(fs.existsSync(accountPage), true);
   const source = fs.readFileSync(accountPage, "utf8");
-  assert.match(source, /payment_status.*=== ["']unpaid["']/);
+  assert.match(source, /payment === ["']unpaid["']/);
+  assert.match(source, /payment === ["']verified["'] \|\| payment === ["']waived["']/);
+  assert.match(source, /campaignStats/);
   assert.match(source, /PaystackPayForm/);
   assert.match(source, /referenceType="campaign"/);
+});
+
+test("campaignStats counts only viewable impressions and real clicks", () => {
+  const start = new Date().toISOString().slice(0, 10);
+  const end = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+  const id = createCampaign(advertiser, {
+    productPlacement: "homepage-banner",
+    title: "Stats honesty banner",
+    destinationUrl: "https://example.com/stats",
+    start,
+    end,
+    budgetRands: "100",
+    altText: "Stats creative",
+    mediaUrl: "/brand/banner.svg",
+  });
+  reviewCampaign(admin, id, true);
+  verifyCampaignPayment(admin, id, "test-ref-stats");
+
+  assert.deepEqual(campaignStats(id), { impressions: 0, clicks: 0, ctr: 0 });
+
+  const skipped = recordAdEvent(id, "impression", { viewerKey: "viewer-a", viewable: false });
+  assert.equal(skipped.recorded, false);
+  assert.deepEqual(campaignStats(id), { impressions: 0, clicks: 0, ctr: 0 });
+
+  const impressed = recordAdEvent(id, "impression", { viewerKey: "viewer-a", viewable: true });
+  assert.equal(impressed.recorded, true);
+  const clicked = recordAdEvent(id, "click", { viewerKey: "viewer-a" });
+  assert.equal(clicked.recorded, true);
+
+  const stats = campaignStats(id);
+  assert.equal(stats.impressions, 1);
+  assert.equal(stats.clicks, 1);
+  assert.equal(stats.ctr, 100);
 });

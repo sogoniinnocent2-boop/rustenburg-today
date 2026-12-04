@@ -28,6 +28,16 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
       ? `Platform ticket service fee is ${fees.ticketServiceFeePercent}% (${fees.ticketServiceFeeBps} bps) of verified paid gross — recorded as an owed payout stub, not an automatic bank transfer.`
       : "No platform ticket service fee is configured (0 bps). Organiser owed payout net equals verified paid gross until an admin sets ticket_service_fee_bps.";
   const owned = canManage && user ? all<{ id: string; title: string }>("SELECT id, title FROM events WHERE organiser_id = ? AND deleted_at IS NULL ORDER BY start_at DESC", user.id) : [];
+  const organiserTicketTypes =
+    canManage && user
+      ? all<{ id: string; ticket_type: string; event_title: string }>(
+          `SELECT t.id, t.ticket_type, e.title as event_title
+           FROM event_tickets t JOIN events e ON e.id = t.event_id
+           WHERE e.organiser_id = ? AND e.deleted_at IS NULL
+           ORDER BY e.start_at DESC, t.ticket_type`,
+          user.id,
+        )
+      : [];
   const organiserReports = canManage && user ? owned.map((event) => organiserEventReport(user, event.id)) : [];
   const rows = publishedTickets();
   const events = new Map<string, { title: string; slug: string; venue: string; start: string; ticketUrl: string; tickets: Array<Record<string, unknown>> }>();
@@ -171,11 +181,17 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
         />
       )}
       {canManage && owned.length ? (
-        <section className="glass-card space-y-3 p-4">
-          <SectionHeading title="Organiser" as="h2" summary="Sales figures come from ticket_orders and issued_tickets for events you own." />
+        <section className="glass-card space-y-4 p-4">
+          <SectionHeading title="Organiser desk" as="h2" summary="Sales figures come from ticket_orders and issued_tickets for events you own. Complimentary issues use existing ticket types only." />
+          <div className="flex flex-wrap gap-2">
+            <StatusPill tone="brand">{owned.length} event{owned.length === 1 ? "" : "s"}</StatusPill>
+            <StatusPill tone={organiserTicketTypes.length ? "champagne" : "warn"}>
+              {organiserTicketTypes.length} ticket type{organiserTicketTypes.length === 1 ? "" : "s"}
+            </StatusPill>
+          </div>
           {organiserReports.length ? (
             <div className="space-y-4 text-sm">
-              <p className="font-semibold">Sales and attendance</p>
+              <SectionHeading title="Sales and attendance" as="h3" summary="Verified paid/complimentary totals only — unpaid holds are listed separately and are not sold tickets." />
               {organiserReports.map((report) => (
                 <div key={report.eventId} className="space-y-2 rounded-2xl bg-white/60 p-3">
                   <p className="font-semibold">{report.title}</p>
@@ -195,13 +211,14 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-muted">No ticket types listed yet.</p>
+                    <EmptyState locale={locale} title="No ticket types listed yet" hint="Add a ticket type below before issuing complimentary tickets or collecting reservations." />
                   )}
                 </div>
               ))}
             </div>
           ) : null}
           <form action={ticketTypeAction} className="grid gap-2">
+            <SectionHeading title="Add ticket type" as="h3" summary="Creates a type on one of your events. Price stays in rands; free types issue immediately." />
             <HiddenLocale locale={locale} />
             <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
             <input name="name" required placeholder="e.g. General, VIP, or Early bird" className={control} />
@@ -213,16 +230,27 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             <button className={button}>Add ticket type</button>
           </form>
           <form action={complimentaryAction} className="grid gap-2">
+            <SectionHeading title="Issue complimentary" as="h3" summary="Issues against an existing ticket type for a registered account email. Requires a written reason." />
             <HiddenLocale locale={locale} />
-            <input name="ticket" required placeholder="Ticket type id" className={control} />
+            {organiserTicketTypes.length ? (
+              <select name="ticket" required className={control}>
+                {organiserTicketTypes.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.event_title} · {row.ticket_type}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-sm text-muted">Add a ticket type first — complimentary issues need an existing type.</p>
+            )}
             <input name="email" type="email" required placeholder="Recipient account email" className={control} />
             <input name="quantity" type="number" min={1} max={8} defaultValue={1} className={control} />
             <input name="reason" required placeholder="Why this ticket is complimentary" className={control} />
-            <button className={button}>Issue complimentary</button>
+            <button className={button} disabled={!organiserTicketTypes.length}>Issue complimentary</button>
           </form>
           <form action={ticketPromoAction} className="grid gap-2">
+            <SectionHeading title="Promo code" as="h3" summary="Optional percent or fixed rand discount on priced ticket types for one event." />
             <HiddenLocale locale={locale} />
-            <p className="text-sm font-semibold">Promo code</p>
             <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
             <input name="code" required placeholder="Code, such as EARLYBIRD" className={control} />
             <input name="percent" type="number" min={1} max={90} placeholder="Percent off 1–90 (or leave blank)" className={control} />
@@ -233,6 +261,14 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             <button className={button}>Add promo code</button>
           </form>
         </section>
+      ) : canManage && user ? (
+        <EmptyState
+          locale={locale}
+          title="No events to manage yet"
+          hint="Create and publish an event you organise, then add ticket types here."
+          createHref="/events/new"
+          createLabel="Create an event"
+        />
       ) : null}
     </div>
   );

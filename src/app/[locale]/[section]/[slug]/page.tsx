@@ -5,6 +5,9 @@ import { sectionBySlug } from "@/lib/sections";
 import { videoEmbed } from "@/lib/text";
 import { ArticleReactions } from "@/components/article-reactions";
 import { Field, HiddenLocale, Money, Notice, PageIntro, Prose, When, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { articleReactions, getArticle, listArticleComments, newsCategories, relatedStories, rememberView } from "@/server/editorial";
 import { newsItemBySlug, openNow } from "@/server/citydesk";
 import { Still } from "@/components/still";
@@ -247,7 +250,55 @@ export default async function DetailPage({
     const latitude = Number(business.latitude);
     const longitude = Number(business.longitude);
     const mapped = Number.isFinite(latitude) && Number.isFinite(longitude) && (latitude !== 0 || longitude !== 0);
-    return <div><PageIntro locale={locale} title={String(business.name)} summary={String(business.description)} />{business.verification_status !== "verified" ? <p>{t(locale, "unverified")}</p> : null}<p className="mt-2 text-sm">{hoursLabel(business.hours as Array<{ weekday: number; opening_time: string; closing_time: string }>)}</p>{business.place_name ? <p className="mt-2 text-sm">{String(business.place_name)}</p> : null}<p className="mt-2">{String(business.phone || "")}</p>{mapped ? <p className="mt-2"><a className="font-semibold text-[#1d4e89]" href={`https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`}>Directions</a></p> : null}{user ? <form action={bookmarkAction} className="mt-3"><HiddenLocale locale={locale} /><input type="hidden" name="type" value="business" /><input type="hidden" name="id" value={String(business.id)} /><input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} /><button className={button}>{t(locale, "bookmark")}</button></form> : null}{user ? <form action={enquiryAction} className="mt-4 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="business" /><input type="hidden" name="id" value={String(business.id)} /><input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} /><textarea name="message" required className={control} /><button className={button}>{t(locale, "send")}</button></form> : null}</div>;
+    const verified = business.verification_status === "verified";
+    return (
+      <div className="space-y-4">
+        <PageIntro locale={locale} title={String(business.name)} summary={String(business.description)} />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={verified ? "accent" : "warn"}>{verified ? "Verified" : t(locale, "unverified")}</StatusPill>
+          <StatusPill tone="champagne">Directory listing</StatusPill>
+        </div>
+        <p className="text-sm">{hoursLabel(business.hours as Array<{ weekday: number; opening_time: string; closing_time: string }>)}</p>
+        {business.place_name ? <p className="text-sm">{String(business.place_name)}</p> : null}
+        <p>{String(business.phone || "")}</p>
+        {mapped ? (
+          <p>
+            <a className="font-semibold text-[#1d4e89]" href={`https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`}>
+              Directions
+            </a>
+          </p>
+        ) : null}
+        {user ? (
+          <form action={bookmarkAction}>
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="type" value="business" />
+            <input type="hidden" name="id" value={String(business.id)} />
+            <input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} />
+            <button className={button}>{t(locale, "bookmark")}</button>
+          </form>
+        ) : null}
+        <section className="space-y-2">
+          <SectionHeading title="Enquire" as="h2" summary="Opens a real enquiry thread for the business owner. This is not a payment." />
+          {user ? (
+            <form action={enquiryAction} className="glass-card max-w-xl space-y-2 p-4">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="kind" value="business" />
+              <input type="hidden" name="id" value={String(business.id)} />
+              <input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} />
+              <textarea name="message" required className={control} placeholder="What would you like to ask?" />
+              <button className={button}>{t(locale, "send")}</button>
+            </form>
+          ) : (
+            <p className="text-sm">
+              <Link className="font-semibold" href={localePath(locale, `/auth/sign-in?next=/business/${slug}`)}>
+                Sign in
+              </Link>{" "}
+              to send an enquiry.
+            </p>
+          )}
+        </section>
+      </div>
+    );
   }
   if (section === "marketplace") {
     const product = getProduct(slug);
@@ -293,9 +344,28 @@ export default async function DetailPage({
             <Link className="text-sm font-semibold" href={localePath(locale, "/cart")}>View cart</Link>
           </form>
         ) : null}
-        {user ? <form action={enquiryAction} className="mt-4 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="product" /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="return" value={localePath(locale, `/marketplace/${slug}`)} /><textarea name="message" className={control} required placeholder={t(locale, "description")} /><button className={button}>{t(locale, "send")}</button></form> : null}
+        <section className="mt-6 space-y-2">
+          <SectionHeading title="Enquire about this listing" as="h2" summary="Sends a message to the seller. Enquiry is not a cart checkout and never marks paid." />
+          {user ? (
+            <form action={enquiryAction} className="glass-card max-w-xl space-y-2 p-4">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="kind" value="product" />
+              <input type="hidden" name="id" value={String(product.id)} />
+              <input type="hidden" name="return" value={localePath(locale, `/marketplace/${slug}`)} />
+              <textarea name="message" className={control} required placeholder={t(locale, "description")} />
+              <button className={button}>{t(locale, "send")}</button>
+            </form>
+          ) : (
+            <p className="text-sm">
+              <Link className="font-semibold" href={localePath(locale, `/auth/sign-in?next=/marketplace/${slug}`)}>
+                Sign in
+              </Link>{" "}
+              to enquire.
+            </p>
+          )}
+        </section>
         <section className="mt-6 space-y-3">
-          <h2 className="font-serif text-2xl">Reviews</h2>
+          <SectionHeading title="Reviews" as="h2" summary="Buyer reviews after a verified paid order. Empty means none yet — not demo content." />
           {reviews.length ? (
             <ul className="space-y-2">
               {reviews.map((review) => (
@@ -306,7 +376,7 @@ export default async function DetailPage({
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted">No reviews yet. Buyers can leave one after a paid order.</p>
+            <EmptyState locale={locale} title="No reviews yet" hint="Buyers can leave one after a paid order is verified." />
           )}
           {user ? (
             <form action={orderAction} className="max-w-xl space-y-2">
@@ -454,7 +524,16 @@ function RecordActions({
   owner?: boolean;
   featured?: boolean;
 }) {
-  if (!user && section === "property") return <p className="mt-4 text-sm"><Link href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in to request a viewing or a stay.</Link></p>;
+  if (!user && section === "property") {
+    return (
+      <p className="mt-4 text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>
+          Sign in
+        </Link>{" "}
+        to request a viewing or a stay.
+      </p>
+    );
+  }
   if (!user) return null;
   const back = localePath(locale, `/${section}/${id}`);
   if (section === "voice") return <form action={simpleAction} className="mt-4"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="sign-petition" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><button className={button}>{t(locale, "sign.petition")}</button></form>;
@@ -462,29 +541,58 @@ function RecordActions({
   if (section === "services") return <form action={simpleAction} className="mt-4 space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="quote" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><textarea name="message" className={control} required /><button className={button}>{t(locale, "quote")}</button></form>;
   if (section === "competitions") return <form action={simpleAction} className="mt-4 space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="enter" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><textarea name="answer" className={control} /><button className={button}>{t(locale, "submit")}</button></form>;
   if (section === "deals") return <form action={simpleAction} className="mt-4"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="save-deal" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><button className={button}>{t(locale, "bookmark")}</button></form>;
-  if (section === "property" && user) return (
-    <div className="mt-4 space-y-3">
-      {owner ? (
-        <form action={propertyVisitAction} className="flex flex-wrap items-center gap-2">
+  if (section === "property" && user) {
+    return (
+      <div className="mt-6 space-y-4">
+        <SectionHeading
+          title="Viewing and stay requests"
+          as="h2"
+          summary="Requests notify the owner. Scheduling happens from Account → Listings. Neither form collects payment."
+        />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={featured ? "champagne" : "neutral"}>{featured ? "Featured" : "Standard listing"}</StatusPill>
+          {owner ? <StatusPill tone="brand">You own this listing</StatusPill> : null}
+        </div>
+        {owner ? (
+          <form action={propertyVisitAction} className="glass-card flex flex-wrap items-center gap-2 p-4">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="feature" />
+            <input type="hidden" name="id" value={id} />
+            <input type="hidden" name="return" value={back} />
+            <input type="hidden" name="featured" value={featured ? "0" : "1"} />
+            <button className={button}>{featured ? "Remove featured listing" : "Feature this listing"}</button>
+            <span className="text-sm text-muted">{featured ? "Currently featured." : "Needs Growth business plan, feature_property, or admin."}</span>
+          </form>
+        ) : null}
+        <form action={propertyVisitAction} className="glass-card flex flex-wrap gap-2 p-4">
           <HiddenLocale locale={locale} />
-          <input type="hidden" name="intent" value="feature" />
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="return" value={back} />
-          <input type="hidden" name="featured" value={featured ? "0" : "1"} />
-          <button className={button}>{featured ? "Remove featured listing" : "Feature this listing"}</button>
-          <span className="text-sm text-muted">{featured ? "Currently featured." : "Needs Growth business plan, feature_property, or admin."}</span>
+          <input type="datetime-local" name="when" required className={control} />
+          <input name="note" placeholder="Note for the owner" className={control} />
+          <button className={button}>Request a viewing</button>
         </form>
-      ) : null}
-      <form action={propertyVisitAction} className="flex flex-wrap gap-2">
-        <HiddenLocale locale={locale} /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} />
-        <input type="datetime-local" name="when" required className={control} /><input name="note" placeholder="Note" className={control} /><button className={button}>Request a viewing</button>
-      </form>
-      <form action={propertyVisitAction} className="flex flex-wrap gap-2">
-        <HiddenLocale locale={locale} /><input type="hidden" name="intent" value="stay" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} />
-        <input type="date" name="arrive" required className={control} /><input type="date" name="depart" required className={control} /><button className={button}>Request a stay</button>
-      </form>
-    </div>
-  );
+        <form action={propertyVisitAction} className="glass-card flex flex-wrap gap-2 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="stay" />
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="return" value={back} />
+          <input type="date" name="arrive" required className={control} aria-label="Arrive" />
+          <input type="date" name="depart" required className={control} aria-label="Depart" />
+          <button className={button}>Request a stay</button>
+        </form>
+        {owner ? (
+          <p className="text-sm">
+            Respond to viewing requests in{" "}
+            <Link className="font-semibold" href={localePath(locale, "/account/listings")}>
+              Account → Listings
+            </Link>
+            .
+          </p>
+        ) : null}
+      </div>
+    );
+  }
   return null;
 }
 
