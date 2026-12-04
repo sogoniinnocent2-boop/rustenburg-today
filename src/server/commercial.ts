@@ -3,7 +3,7 @@ import { assertActive } from "./auth";
 import { all, get, newId, run } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
-import { requirePermission } from "./permissions";
+import { hasPermission, requirePermission } from "./permissions";
 import { audit, rateLimit, setting } from "./store";
 
 export const QUOTE_CATEGORIES = ["plumbing", "photography", "building", "moving", "mechanic", "catering"] as const;
@@ -67,6 +67,17 @@ export function hasEntitlement(userId: string, key: string): boolean {
   if (typeof value === "boolean") return value;
   if (typeof value === "number") return value > 0;
   return Boolean(value);
+}
+
+/** Family plan shared-slot cap from entitlements. Stub for later household enforcement. */
+export function familySlotLimit(userId: string): number {
+  ensureReady();
+  const plan = activePlan(userId);
+  if (!plan) return 0;
+  const slots = parseEntitlements(plan.entitlements_json).family_slots;
+  if (typeof slots === "number" && Number.isFinite(slots) && slots >= 0) return Math.floor(slots);
+  if (typeof slots === "string" && /^\d+$/.test(slots)) return Number(slots);
+  return 0;
 }
 
 export type BillingInterval = "monthly" | "annual";
@@ -285,6 +296,30 @@ export function featureDeal(user: SessionUser, dealId: string): void {
   const changed = run("UPDATE deals SET featured = 1, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL", new Date().toISOString(), dealId, user.id);
   if (!changed) throw new AppError(404, "Deal not found");
   audit(user.id, "deal.feature", "deal", dealId);
+}
+
+export function setPropertyFeatured(user: SessionUser, propertyId: string, featured: boolean): void {
+  ensureReady();
+  assertActive(user);
+  const property = get<{ owner_id: string }>("SELECT owner_id FROM properties WHERE id = ? AND deleted_at IS NULL", propertyId);
+  if (!property) throw new AppError(404, "Property not found");
+  if (property.owner_id !== user.id) throw new AppError(403, "Only the owner can feature this listing");
+  const plan = activePlan(user.id);
+  const businessRankOk = Boolean(plan && plan.audience === "business" && plan.rank >= 2);
+  const allowed =
+    hasPermission(user.id, "admin.access") || hasEntitlement(user.id, "feature_property") || businessRankOk;
+  if (!allowed) {
+    throw new AppError(403, "An active Growth business plan, feature_property entitlement, or admin access is required to feature a property");
+  }
+  const changed = run(
+    "UPDATE properties SET featured = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL",
+    featured ? 1 : 0,
+    new Date().toISOString(),
+    propertyId,
+    user.id,
+  );
+  if (!changed) throw new AppError(404, "Property not found");
+  audit(user.id, featured ? "property.feature" : "property.unfeature", "property", propertyId, { featured });
 }
 
 export const PRACTICE_TRACKS = ["k53", "language", "trivia", "sequence", "spelling"] as const;

@@ -999,6 +999,7 @@ CREATE TABLE IF NOT EXISTS properties (
   bathrooms INTEGER,
   status TEXT NOT NULL DEFAULT 'pending',
   verification_status TEXT NOT NULL DEFAULT 'unverified',
+  featured INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT

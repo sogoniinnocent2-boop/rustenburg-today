@@ -337,7 +337,14 @@ export default async function DetailPage({
       {record.goal_cents ? <p>{t(locale, "pledge")}: <Money cents={Number(record.goal_cents)} /></p> : null}
       {section === "food" ? <Menu placeId={slug} locale={locale} owner={user?.id === record.owner_id} /> : null}
       {section === "sports" ? <Club teamId={slug} teamName={String(record.name)} locale={locale} owner={user?.id === record.owner_id} /> : null}
-      <RecordActions locale={locale} section={section} id={slug} user={Boolean(user)} />
+      <RecordActions
+        locale={locale}
+        section={section}
+        id={slug}
+        user={Boolean(user)}
+        owner={user?.id === record.owner_id}
+        featured={Number(record.featured || 0) === 1}
+      />
     </div>
   );
 }
@@ -379,7 +386,21 @@ function ReportBox({ locale, type, id, back, user }: { locale: string; type: str
   return <form action={reportAction} className="mt-6 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><Field label={t(locale, "report.reason")}><input name="reason" className={control} required /></Field><button className={button}>{t(locale, "report")}</button></form>;
 }
 
-function RecordActions({ locale, section, id, user }: { locale: string; section: string; id: string; user: boolean }) {
+function RecordActions({
+  locale,
+  section,
+  id,
+  user,
+  owner = false,
+  featured = false,
+}: {
+  locale: string;
+  section: string;
+  id: string;
+  user: boolean;
+  owner?: boolean;
+  featured?: boolean;
+}) {
   if (!user && section === "property") return <p className="mt-4 text-sm"><Link href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in to request a viewing or a stay.</Link></p>;
   if (!user) return null;
   const back = localePath(locale, `/${section}/${id}`);
@@ -390,6 +411,17 @@ function RecordActions({ locale, section, id, user }: { locale: string; section:
   if (section === "deals") return <form action={simpleAction} className="mt-4"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="save-deal" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><button className={button}>{t(locale, "bookmark")}</button></form>;
   if (section === "property" && user) return (
     <div className="mt-4 space-y-3">
+      {owner ? (
+        <form action={propertyVisitAction} className="flex flex-wrap items-center gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="feature" />
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="return" value={back} />
+          <input type="hidden" name="featured" value={featured ? "0" : "1"} />
+          <button className={button}>{featured ? "Remove featured listing" : "Feature this listing"}</button>
+          <span className="text-sm text-muted">{featured ? "Currently featured." : "Needs Growth business plan, feature_property, or admin."}</span>
+        </form>
+      ) : null}
       <form action={propertyVisitAction} className="flex flex-wrap gap-2">
         <HiddenLocale locale={locale} /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} />
         <input type="datetime-local" name="when" required className={control} /><input name="note" placeholder="Note" className={control} /><button className={button}>Request a viewing</button>

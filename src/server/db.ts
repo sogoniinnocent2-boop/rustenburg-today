@@ -110,6 +110,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyEducationBookings(db);
   applyPromoAndSubscriptionInterval(db);
   applyJobAlerts(db);
+  applyPropertyFeatured(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -250,10 +251,10 @@ function applyPlatformCompletion(db: DatabaseSync): void {
   const entitlements: Array<[string, string, string]> = [
     ["free", "business", "{}"],
     ["starter", "business", JSON.stringify({ quotes: true })],
-    ["growth", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
-    ["professional", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
-    ["business_plus", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
-    ["enterprise", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
+    ["growth", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["professional", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["business_plus", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["enterprise", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
     ["personal_free", "personal", "{}"],
     ["personal_plus", "personal", JSON.stringify({ advanced_alerts: true })],
     ["personal_family", "personal", JSON.stringify({ advanced_alerts: true, family_slots: 3 })],
@@ -363,6 +364,15 @@ function applyJobAlerts(db: DatabaseSync): void {
   `);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0026_job_alerts", new Date().toISOString());
+}
+
+/** Featured property listings. Additive only; no-op when column already exists. */
+function applyPropertyFeatured(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0027_property_featured")) return;
+  addColumn(db, "properties", "featured", "INTEGER NOT NULL DEFAULT 0");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties(featured, status, updated_at)");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0027_property_featured", new Date().toISOString());
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

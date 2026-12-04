@@ -179,6 +179,7 @@ export default async function PlansPage({
           ) : (
             <p className="text-sm">No verified payment is on file. This is not a revenue forecast.</p>
           )}
+          <h3 className="font-serif text-xl">Package management</h3>
           <form action={planAction} className="grid max-w-md gap-2">
             <HiddenLocale locale={locale} />
             <input type="hidden" name="intent" value="price" />
@@ -191,6 +192,42 @@ export default async function PlansPage({
             </select>
             <input name="cents" required placeholder="New price in cents" className={control} />
             <button className={button}>Update listed price</button>
+          </form>
+          <form action={planAction} className="grid max-w-md gap-2">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="upsert" />
+            <input name="plan" required placeholder="Plan code" className={control} />
+            <input name="name" required placeholder="Plan name" className={control} />
+            <select name="audience" className={control} defaultValue="business">
+              <option value="personal">Personal</option>
+              <option value="business">Business</option>
+              <option value="school">School</option>
+            </select>
+            <input name="rank" required type="number" min={0} max={100} placeholder="Rank" className={control} />
+            <input name="cents" required placeholder="Monthly price in cents" className={control} />
+            <input name="annualCents" placeholder="Annual price in cents (optional)" className={control} />
+            <textarea name="summary" required placeholder="Summary" className={control} rows={3} />
+            <textarea
+              name="entitlements"
+              className={control}
+              rows={3}
+              placeholder='Entitlements JSON e.g. {"quotes":true,"feature_property":true,"family_slots":3}'
+              defaultValue="{}"
+            />
+            <button className={button}>Upsert plan package</button>
+          </form>
+          <form action={planAction} className="grid max-w-md gap-2">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="entitlements" />
+            <select name="plan" className={control}>
+              {listPlans("all").map((plan) => (
+                <option key={`ent-${plan.code}`} value={plan.code}>
+                  {plan.name} ({plan.audience})
+                </option>
+              ))}
+            </select>
+            <textarea name="entitlements" required className={control} rows={3} placeholder='{"feature_property":true}' />
+            <button className={button}>Replace plan entitlements</button>
           </form>
         </section>
       ) : null}

@@ -43,7 +43,7 @@ import { addNewsSource, confirmVacancy, fileComplaint, leaveRadioMessage, record
 import { setSourceDepartments } from "./multisource";
 import { cancelScheduledMainEditorial, clearMainEditorial, restoreMainEditorial, scheduleMainEditorial, setArticleBreaking } from "./newsedition";
 import { acceptInvite, accountIdByEmail, addEmergencyContact, checkIn, completeJourney, createHousehold, decideEmergencyAccess, discloseEmergencyAccess, disputeGuardianship, enableChildLocation, fileConcern, grantAccess, inviteAdult, markFound, openMissingIncident, raiseSos, registerDependant, requestEmergencyAccess, reviewGuardianship, revokeGrant, saveBirthDate, startJourney } from "./safetrack";
-import { cancelPlan, featureDeal, markPractice, PRACTICE_TRACKS, practiceSet, recordFocus, recordMemoryRound, requestOpenQuote, respondToQuote, setPlanEntitlements, setPlanPrice, subscribe, upsertPlan, type PracticeTrack } from "./commercial";
+import { cancelPlan, featureDeal, markPractice, PRACTICE_TRACKS, practiceSet, recordFocus, recordMemoryRound, requestOpenQuote, respondToQuote, setPlanEntitlements, setPlanPrice, setPropertyFeatured, subscribe, upsertPlan, type PracticeTrack } from "./commercial";
 import { submitHistoryNote } from "./heritage";
 import { fileDesk, reviewDesk, toggleDeskFollow } from "./desks";
 import { endNotice, publishBook, scheduleNotice } from "./shelf";
@@ -1173,7 +1173,9 @@ export async function propertyVisitAction(form: FormData): Promise<void> {
   if (!user) redirect(`/${locale}/auth/sign-in`);
   const back = text(form, "return") || `/${locale}/property`;
   try {
-    if (text(form, "intent") === "stay") requestAccommodation(user, text(form, "id"), text(form, "arrive"), text(form, "depart"));
+    const intent = text(form, "intent");
+    if (intent === "stay") requestAccommodation(user, text(form, "id"), text(form, "arrive"), text(form, "depart"));
+    else if (intent === "feature") setPropertyFeatured(user, text(form, "id"), text(form, "featured") === "1");
     else requestViewing(user, text(form, "id"), text(form, "when"), text(form, "note"));
     redirect(`${back}?notice=saved`);
   } catch (error) {
@@ -1358,6 +1360,7 @@ export async function planAction(form: FormData): Promise<void> {
   const locale = localeOf(form);
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
+  const next = text(form, "return") || "/plans";
   try {
     const intent = text(form, "intent");
     if (intent === "cancel") cancelPlan(user);
@@ -1373,6 +1376,16 @@ export async function planAction(form: FormData): Promise<void> {
       }
       setPlanEntitlements(user, text(form, "plan"), parsed);
     } else if (intent === "upsert") {
+      const rawEntitlements = text(form, "entitlements");
+      let entitlements: Record<string, unknown> = {};
+      if (rawEntitlements.trim()) {
+        try {
+          entitlements = JSON.parse(rawEntitlements) as Record<string, unknown>;
+        } catch {
+          throw new AppError(400, "Enter entitlements as JSON");
+        }
+      }
+      const annualRaw = text(form, "annualCents");
       upsertPlan(user, {
         code: text(form, "plan"),
         name: text(form, "name"),
@@ -1380,14 +1393,18 @@ export async function planAction(form: FormData): Promise<void> {
         priceCents: Number(text(form, "cents") || 0),
         summary: text(form, "summary"),
         audience: text(form, "audience") === "personal" || text(form, "audience") === "school" ? text(form, "audience") as "personal" | "school" : "business",
+        annualPriceCents: annualRaw.trim() ? Number(annualRaw) : null,
+        entitlements,
+        billingInterval: text(form, "billingInterval") || "monthly",
+        active: text(form, "active") !== "0",
       });
     } else {
       const interval = text(form, "interval") === "annual" ? "annual" : "monthly";
       subscribe(user, text(form, "plan"), interval);
     }
-    redirect(`/${locale}/plans?notice=saved`);
+    redirect(`/${locale}${next}?notice=saved`);
   } catch (error) {
-    fail(locale, "/plans", error);
+    fail(locale, next, error);
   }
 }
 

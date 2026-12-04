@@ -7,7 +7,8 @@ import { before, test } from "node:test";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
 import { createRecord } from "../src/server/city";
 import { registerBusiness } from "../src/server/commerce";
-import { activePlan, cancelPlan, featureDeal, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, subscribe } from "../src/server/commercial";
+import { activePlan, cancelPlan, familySlotLimit, featureDeal, hasEntitlement, listOpenQuotes, markPractice, requestOpenQuote, respondToQuote, revenueLines, setPlanPrice, setPropertyFeatured, subscribe } from "../src/server/commercial";
+import { get } from "../src/server/db";
 import { createDocument, solveSudoku, solveWord, dailyLetters } from "../src/server/studio";
 import { pendingHistoryNotes, submitHistoryNote } from "../src/server/heritage";
 import { putSetting } from "../src/server/store";
@@ -96,4 +97,40 @@ test("a history note stays unpublished until review", () => {
   assert.throws(() => submitHistoryNote(customer, { kind: "correction", body: "The siege date needs a source note in the margin.", source: "Family copy of a church minute", consent: false }), /Consent/);
   submitHistoryNote(customer, { kind: "correction", body: "The siege date needs a source note in the margin.", source: "Family copy of a church minute", consent: true });
   assert.equal(pendingHistoryNotes().length, 1);
+});
+
+test("property featured listings need ownership and growth entitlement", () => {
+  putSetting("payment_mode", "disabled");
+  if (activePlan(owner.id)) cancelPlan(owner);
+  grantRole(owner.id, "landlord");
+  owner = loadUser(owner.id)!;
+  const listing = createRecord(owner, "property", {
+    title: "Featured house",
+    description: "A test property listing for the featured suite only.",
+    listing_type: "sale",
+    property_type: "house",
+    price: "850000.00",
+  });
+  assert.throws(() => setPropertyFeatured(owner, listing, true), /Growth|feature_property|admin/i);
+  assert.throws(() => setPropertyFeatured(customer, listing, true), /owner/i);
+  const growth = subscribe(owner, "growth");
+  assert.equal(growth.status, "preview");
+  assert.equal(hasEntitlement(owner.id, "feature_property"), true);
+  setPropertyFeatured(owner, listing, true);
+  assert.equal(get<{ featured: number }>("SELECT featured FROM properties WHERE id = ?", listing)?.featured, 1);
+  setPropertyFeatured(owner, listing, false);
+  assert.equal(get<{ featured: number }>("SELECT featured FROM properties WHERE id = ?", listing)?.featured, 0);
+  cancelPlan(owner);
+});
+
+test("familySlotLimit reads family_slots entitlement", () => {
+  putSetting("payment_mode", "disabled");
+  assert.equal(familySlotLimit(customer.id), 0);
+  if (activePlan(customer.id)) cancelPlan(customer);
+  subscribe(customer, "personal_family");
+  assert.equal(familySlotLimit(customer.id), 3);
+  cancelPlan(customer);
+  subscribe(customer, "personal_premium");
+  assert.equal(familySlotLimit(customer.id), 5);
+  cancelPlan(customer);
 });

@@ -1,5 +1,5 @@
 import { HiddenLocale, Money, button, control } from "@/components/chrome";
-import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction } from "@/server/actions";
+import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction, planAction } from "@/server/actions";
 import { listPendingPosts } from "@/server/community";
 import { homepageBlocks, licencesDue, listSources, reviewQueue } from "@/server/citydesk";
 import { listAssets } from "@/server/media-library";
@@ -9,6 +9,7 @@ import { getMainEditorialStory, listEligibleMainEditorialArticles, listMainEdito
 import { ContentCms } from "@/components/content-cms";
 import { localePath } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
+import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
 import { analyticsSnapshot, financeSnapshot } from "@/server/finance";
 import { currentUser } from "@/server/session";
@@ -68,7 +69,7 @@ export async function CityAdmin({
       {active === "topfive" ? <TopForm locale={locale} /> : null}
       {active === "media" ? <MediaDesk locale={locale} /> : null}
       {active === "reports" ? <ReporterQueue locale={locale} /> : null}
-      {active === "finance" ? await FinanceDesk() : null}
+      {active === "finance" ? await FinanceDesk({ locale }) : null}
       {active === "complaints" ? <ComplaintList /> : null}
       {active === "jobs" ? <VacancyForm locale={locale} /> : null}
       {active === "ads" ? <AdRules /> : null}
@@ -247,7 +248,7 @@ function ReporterQueue({ locale }: { locale: string }) {
   );
 }
 
-async function FinanceDesk() {
+async function FinanceDesk({ locale }: { locale: string }) {
   const user = await currentUser();
   if (!user) return <p className="text-sm">Sign in required.</p>;
   let finance;
@@ -258,6 +259,7 @@ async function FinanceDesk() {
   } catch {
     return <p className="text-sm" role="alert">Finance aggregates need admin.access.</p>;
   }
+  const plans = listPlans("all");
   return (
     <div className="space-y-6">
       <section className="glass-card space-y-2 p-4 text-sm">
@@ -305,6 +307,75 @@ async function FinanceDesk() {
           marketplace_commission_bps: {finance.marketplaceCommissionBps}
         </p>
         <p className="text-muted">{finance.marketplaceCommissionNote}</p>
+      </section>
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Package management</h2>
+        <p className="text-muted">Set listed prices and upsert plan packages with entitlements JSON. Requires admin.access.</p>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="price" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <select name="plan" className={control}>
+            {plans.map((plan) => (
+              <option key={plan.code} value={plan.code}>
+                {plan.name} ({plan.audience}) · {plan.price_cents}c
+              </option>
+            ))}
+          </select>
+          <input name="cents" required placeholder="New monthly price in cents" className={control} />
+          <button className={button}>Update listed price</button>
+        </form>
+        <form action={planAction} className="grid max-w-xl gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="upsert" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <input name="plan" required placeholder="Plan code" className={control} />
+          <input name="name" required placeholder="Plan name" className={control} />
+          <select name="audience" className={control} defaultValue="business">
+            <option value="personal">Personal</option>
+            <option value="business">Business</option>
+            <option value="school">School</option>
+          </select>
+          <input name="rank" required type="number" min={0} max={100} placeholder="Rank" className={control} />
+          <input name="cents" required placeholder="Monthly price in cents" className={control} />
+          <input name="annualCents" placeholder="Annual price in cents (optional)" className={control} />
+          <textarea name="summary" required placeholder="Summary" className={control} rows={3} />
+          <textarea
+            name="entitlements"
+            className={control}
+            rows={3}
+            placeholder='Entitlements JSON e.g. {"quotes":true,"feature_property":true,"family_slots":3}'
+            defaultValue="{}"
+          />
+          <button className={button}>Upsert plan package</button>
+        </form>
+        <form action={planAction} className="grid max-w-xl gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="entitlements" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <select name="plan" className={control}>
+            {plans.map((plan) => (
+              <option key={`ent-${plan.code}`} value={plan.code}>
+                {plan.name} ({plan.audience})
+              </option>
+            ))}
+          </select>
+          <textarea
+            name="entitlements"
+            required
+            className={control}
+            rows={3}
+            placeholder='{"quotes":true,"feature_deal":true,"feature_property":true}'
+          />
+          <button className={button}>Replace plan entitlements</button>
+        </form>
+        <ul className="space-y-1 text-xs text-muted">
+          {plans.map((plan) => (
+            <li key={`pkg-${plan.code}`}>
+              <strong>{plan.code}</strong> · rank {plan.rank} · {plan.price_cents}c · {plan.entitlements_json}
+            </li>
+          ))}
+        </ul>
       </section>
       <section className="glass-card space-y-2 p-4 text-sm">
         <h2 className="font-serif text-2xl">Analytics events</h2>

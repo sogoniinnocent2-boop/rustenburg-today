@@ -161,7 +161,8 @@ export function listRecords(key: string): Array<Record<string, unknown>> {
   ensureReady();
   const spec = moduleByKey(key);
   const health = spec.table === "health_providers" ? " AND review_status = 'approved'" : "";
-  return all(`SELECT * FROM ${spec.table} WHERE status = 'published'${health} AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 60`);
+  const order = key === "property" ? "featured DESC, created_at DESC" : "created_at DESC";
+  return all(`SELECT * FROM ${spec.table} WHERE status = 'published'${health} AND deleted_at IS NULL ORDER BY ${order} LIMIT 60`);
 }
 
 export function getRecord(key: string, id: string): Record<string, unknown> | null {
