@@ -109,7 +109,9 @@ export function subscribe(
     throw new AppError(403, "Business plans are not available on accounts under 18");
   }
   const closedCheckout = (plan.code === "enterprise" || plan.code === "school_network") && plan.price_cents <= 0;
-  if (closedCheckout) throw new AppError(400, "Enterprise checkout stays closed until an administrator sets a price");
+  if (closedCheckout) {
+    throw new AppError(400, "Custom-priced plan checkout stays closed until an administrator sets a price");
+  }
   const current = activePlan(user.id);
   if (current && current.code !== plan.code) throw new AppError(409, "Cancel the current plan before choosing another");
   if (current && current.code === plan.code) throw new AppError(409, "That plan is already active");

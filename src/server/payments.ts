@@ -100,18 +100,19 @@ export function markPayoutObligationPaidOffline(user: SessionUser, obligationId:
   if (!hasPermission(user.id, "payments.reconcile") && !hasPermission(user.id, "admin.access")) {
     throw new AppError(403, "You do not have permission to do that");
   }
+  const note = notes?.trim() || "";
+  if (!note) throw new AppError(400, "Add an audit note for the offline payout");
   const row = get<{ id: string; status: string }>("SELECT id, status FROM payout_obligations WHERE id = ?", obligationId);
   if (!row) throw new AppError(404, "Payout obligation not found");
   if (row.status === "paid_offline") return;
   if (row.status === "cancelled") throw new AppError(409, "A cancelled obligation cannot be marked paid offline");
   const stamp = new Date().toISOString();
-  const note = notes?.trim() || null;
   run(
-    "UPDATE payout_obligations SET status = 'paid_offline', notes = COALESCE(?, notes) WHERE id = ?",
-    note ? `${note} · marked ${stamp}` : `Marked paid offline ${stamp}`,
+    "UPDATE payout_obligations SET status = 'paid_offline', notes = ? WHERE id = ?",
+    `${note} · marked ${stamp}`,
     obligationId,
   );
-  audit(user.id, "payout.paid_offline", "payout_obligation", obligationId, { previous: row.status });
+  audit(user.id, "payout.paid_offline", "payout_obligation", obligationId, { previous: row.status, notes: note });
 }
 
 export function listOwedPayoutObligations(limit = 50): Array<{
@@ -658,8 +659,10 @@ export function requestRefund(user: SessionUser, paymentId: string, amountCents:
   const payment = get<{ amount_cents: number; status: string }>("SELECT amount_cents, status FROM payments WHERE id = ?", paymentId);
   if (!payment || payment.status !== "verified") throw new AppError(400, "Only a verified payment can be refunded");
   if (amountCents <= 0 || amountCents > payment.amount_cents) throw new AppError(400, "Refund amount is not valid");
+  const clean = reason.trim();
+  if (!clean) throw new AppError(400, "Add a reason for the refund");
   const id = newId();
-  run("INSERT INTO refunds (id, payment_id, amount_cents, reason, status, created_at) VALUES (?, ?, ?, ?, 'requested', ?)", id, paymentId, amountCents, reason.trim(), new Date().toISOString());
+  run("INSERT INTO refunds (id, payment_id, amount_cents, reason, status, created_at) VALUES (?, ?, ?, ?, 'requested', ?)", id, paymentId, amountCents, clean, new Date().toISOString());
   audit(user.id, "refund.request", "refund", id);
   return id;
 }
@@ -668,17 +671,106 @@ export function markRefundProcessed(user: SessionUser, refundId: string): void {
   ensureReady();
   requirePermission(user.id, "payments.reconcile");
   const refund = get<{ payment_id: string; amount_cents: number; status: string }>("SELECT payment_id, amount_cents, status FROM refunds WHERE id = ?", refundId);
-  if (!refund || refund.status === "processed") throw new AppError(404, "Refund not found");
+  if (!refund) throw new AppError(404, "Refund not found");
+  if (refund.status === "processed" || refund.status === "processed_offline") return;
   const stamp = new Date().toISOString();
   const payment = get<{ reference_type: string; reference_id: string; amount_cents: number }>("SELECT reference_type, reference_id, amount_cents FROM payments WHERE id = ?", refund.payment_id);
   transaction(() => {
     run("UPDATE refunds SET status = 'processed_offline', processed_at = ? WHERE id = ?", stamp, refundId);
     if (payment && refund.amount_cents === payment.amount_cents) {
       run("UPDATE payments SET status = 'refunded' WHERE id = ?", refund.payment_id);
-      if (payment.reference_type === "order") run("UPDATE marketplace_orders SET payment_status = 'refunded', order_status = 'refunded', updated_at = ? WHERE id = ?", stamp, payment.reference_id);
+      if (payment.reference_type === "order") {
+        run("UPDATE marketplace_orders SET payment_status = 'refunded', order_status = 'refunded', updated_at = ? WHERE id = ?", stamp, payment.reference_id);
+      }
+      if (payment.reference_type === "ticket") {
+        run("UPDATE ticket_orders SET payment_status = 'refunded' WHERE id = ?", payment.reference_id);
+      }
     }
   });
   audit(user.id, "refund.process", "refund", refundId);
+}
+
+export type RefundRequestedTicket = {
+  id: string;
+  code: string;
+  order_id: string;
+  amount_cents: number;
+  quantity: number;
+  event_title: string;
+  buyer_user_id: string;
+};
+
+/** Issued tickets waiting for offline refund processing (buyer already requested). */
+export function listRefundRequestedTickets(limit = 40): RefundRequestedTicket[] {
+  ensureReady();
+  return all(
+    `SELECT i.id, i.code, i.order_id, o.amount_cents, o.quantity, e.title as event_title, i.user_id as buyer_user_id
+     FROM issued_tickets i
+     JOIN ticket_orders o ON o.id = i.order_id
+     JOIN events e ON e.id = o.event_id
+     WHERE i.status = 'refund_requested'
+     ORDER BY i.id DESC
+     LIMIT ?`,
+    Math.min(Math.max(limit, 1), 200),
+  );
+}
+
+/**
+ * Admin path: ticket refund_requested → payments.requestRefund → markRefundProcessed (offline).
+ * Full-order refunds (qty 1 or full remaining amount) flip payment/order; multi-seat partial amounts stay PARTIAL.
+ * No Paystack refund API — bank/provider refund remains offline.
+ */
+export function processTicketRefundOffline(user: SessionUser, ticketCode: string, notes: string): string {
+  ensureReady();
+  if (!hasPermission(user.id, "payments.reconcile") && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(403, "You do not have permission to do that");
+  }
+  const clean = notes.trim();
+  if (!clean) throw new AppError(400, "Add an audit note for the offline ticket refund");
+  const ticket = get<{ id: string; status: string; order_id: string; code: string }>(
+    "SELECT id, status, order_id, code FROM issued_tickets WHERE code = ?",
+    ticketCode.trim(),
+  );
+  if (!ticket) throw new AppError(404, "Ticket not found");
+  if (ticket.status !== "refund_requested") throw new AppError(409, "Only a refund-requested ticket can be processed offline");
+  const order = get<{ id: string; amount_cents: number; quantity: number; payment_status: string }>(
+    "SELECT id, amount_cents, quantity, payment_status FROM ticket_orders WHERE id = ?",
+    ticket.order_id,
+  );
+  if (!order || order.payment_status !== "paid") throw new AppError(409, "Ticket order is not paid");
+  const payment = get<{ id: string; amount_cents: number; status: string }>(
+    "SELECT id, amount_cents, status FROM payments WHERE reference_type = 'ticket' AND reference_id = ? AND status = 'verified' ORDER BY created_at DESC LIMIT 1",
+    order.id,
+  );
+  if (!payment) throw new AppError(404, "Verified ticket payment not found");
+
+  const alreadyRefunded = get<{ c: number }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) as c FROM refunds
+     WHERE payment_id = ? AND status IN ('requested', 'processed', 'processed_offline')`,
+    payment.id,
+  );
+  const remaining = payment.amount_cents - Number(alreadyRefunded?.c ?? 0);
+  if (remaining <= 0) throw new AppError(409, "This payment has no refundable balance left");
+
+  const openTickets = get<{ c: number }>(
+    "SELECT COUNT(*) as c FROM issued_tickets WHERE order_id = ? AND status IN ('issued', 'refund_requested', 'checked_in')",
+    order.id,
+  );
+  const openCount = Math.max(Number(openTickets?.c ?? 1), 1);
+  // Proportional share; last open seat takes the remaining balance (honest PARTIAL until provider refunds exist).
+  const share = openCount === 1 ? remaining : Math.min(remaining, Math.floor(payment.amount_cents / Math.max(order.quantity, 1)));
+  if (share <= 0) throw new AppError(409, "Refund share is not valid");
+
+  const refundId = requestRefund(user, payment.id, share, `Ticket ${ticket.code}: ${clean}`);
+  markRefundProcessed(user, refundId);
+  run("UPDATE issued_tickets SET status = 'refunded' WHERE id = ? AND status = 'refund_requested'", ticket.id);
+  audit(user.id, "ticket.refund.processed_offline", "issued_ticket", ticket.id, {
+    refundId,
+    paymentId: payment.id,
+    amountCents: share,
+    notes: clean,
+  });
+  return refundId;
 }
 
 export function listPayments(): Array<Record<string, unknown>> {

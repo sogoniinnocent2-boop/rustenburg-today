@@ -12,7 +12,7 @@ import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
 import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
-import { listOwedPayoutObligations } from "@/server/payments";
+import { listOwedPayoutObligations, listRefundRequestedTickets } from "@/server/payments";
 import { currentUser } from "@/server/session";
 
 export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
@@ -276,7 +276,7 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
                 <input type="hidden" name="intent" value="payout_offline" />
                 <input type="hidden" name="return" value="/admin/finance" />
                 <input type="hidden" name="id" value={row.id} />
-                <input name="notes" placeholder="Offline payment note (optional)" className={control} />
+                <input name="notes" placeholder="Audit note (required)" required className={control} />
                 <button className={button}>Mark paid offline</button>
               </form>
             </li>
@@ -284,6 +284,41 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
         </ul>
       ) : (
         <p>0 owed payout obligations.</p>
+      )}
+    </section>
+  );
+}
+
+function TicketRefundsDesk({ locale }: { locale: string }) {
+  const rows = listRefundRequestedTickets(40);
+  return (
+    <section className="glass-card space-y-3 p-4 text-sm">
+      <h2 className="font-serif text-2xl">Ticket refunds requested</h2>
+      <p className="text-muted">
+        Buyer tickets in refund_requested. Mark processed offline after the bank/provider refund — links into payments.requestRefund
+        then markRefundProcessed. Multi-seat orders may refund a proportional share only (PARTIAL until a provider refund API exists).
+      </p>
+      {rows.length ? (
+        <ul className="space-y-3">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+              <p>
+                {row.event_title} · code {row.code} · order {row.order_id.slice(0, 8)}… · qty {row.quantity} ·{" "}
+                <Money cents={row.amount_cents} />
+              </p>
+              <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="intent" value="ticket_refund_offline" />
+                <input type="hidden" name="return" value="/admin/finance" />
+                <input type="hidden" name="code" value={row.code} />
+                <input name="notes" placeholder="Audit note (required)" required className={control} />
+                <button className={button}>Mark refund processed offline</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>0 refund-requested tickets.</p>
       )}
     </section>
   );
@@ -325,6 +360,7 @@ async function FinanceDesk({ locale }: { locale: string }) {
           Processed: {finance.refunds.processed.count} · <Money cents={finance.refunds.processed.cents} />
         </p>
       </section>
+      <TicketRefundsDesk locale={locale} />
       <section className="glass-card space-y-2 p-4 text-sm">
         <h2 className="font-serif text-2xl">Subscriptions by audience / status</h2>
         {finance.subscriptionsByAudienceStatus.length ? (
