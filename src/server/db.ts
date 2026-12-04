@@ -119,6 +119,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyCodingChallengeQuestions(db);
   applyPayoutBankProfiles(db);
   applyPayoutBankKycStatus(db);
+  applyPayoutTransferColumns(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -581,6 +582,24 @@ function applyPayoutBankKycStatus(db: DatabaseSync): void {
   addColumn(db, "payout_bank_profiles", "kyc_status", "TEXT NOT NULL DEFAULT 'unverified'");
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0035_payout_bank_kyc_status",
+    new Date().toISOString(),
+  );
+}
+
+/**
+ * Columns reserved for future Paystack Transfer / provider payouts.
+ * Status values stay owed|paid_offline|cancelled until Transfer is implemented;
+ * transfer_* columns stay NULL — schedulePaystackTransfer returns 501.
+ */
+function applyPayoutTransferColumns(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0036_payout_transfer_columns")) return;
+  addColumn(db, "payout_obligations", "provider_transfer_id", "TEXT");
+  addColumn(db, "payout_obligations", "transfer_status", "TEXT");
+  addColumn(db, "payout_obligations", "transfer_updated_at", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_payout_obligations_transfer ON payout_obligations(transfer_status, created_at)");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0036_payout_transfer_columns",
     new Date().toISOString(),
   );
 }

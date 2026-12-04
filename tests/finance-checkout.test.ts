@@ -22,6 +22,7 @@ import {
   markPayoutBankReviewedOffline,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
+  schedulePaystackTransfer,
   upsertPayoutBankProfile,
 } from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
@@ -462,4 +463,12 @@ test("payout bank profile captures offline settlement details without claiming T
     bankCode: "250655",
   });
   assert.equal(getMyPayoutBankProfile(seller.id)?.kyc_status, "unverified");
+});
+
+test("schedulePaystackTransfer stays 501 until Transfer is implemented", () => {
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0036_payout_transfer_columns"));
+  assert.throws(
+    () => schedulePaystackTransfer(admin, "00000000-0000-4000-8000-000000000001"),
+    (error: unknown) => error instanceof AppError && error.status === 501 && /Transfer is not implemented/i.test(error.message),
+  );
 });

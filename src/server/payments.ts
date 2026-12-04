@@ -106,6 +106,9 @@ export function markPayoutObligationPaidOffline(user: SessionUser, obligationId:
   if (!row) throw new AppError(404, "Payout obligation not found");
   if (row.status === "paid_offline") return;
   if (row.status === "cancelled") throw new AppError(409, "A cancelled obligation cannot be marked paid offline");
+  if (row.status === "transfer_pending" || row.status === "transfer_success") {
+    throw new AppError(409, "This obligation is on a provider transfer path — do not mark paid_offline");
+  }
   const stamp = new Date().toISOString();
   run(
     "UPDATE payout_obligations SET status = 'paid_offline', notes = ? WHERE id = ?",
@@ -113,6 +116,18 @@ export function markPayoutObligationPaidOffline(user: SessionUser, obligationId:
     obligationId,
   );
   audit(user.id, "payout.paid_offline", "payout_obligation", obligationId, { previous: row.status, notes: note });
+}
+
+/**
+ * Future Paystack Transfer entry point. Honest 501 until recipient + Transfer API + webhooks exist.
+ * Schema columns for provider_transfer_id / transfer_status land in migration 0036.
+ */
+export function schedulePaystackTransfer(_user: SessionUser, _obligationId: string): never {
+  ensureReady();
+  throw new AppError(
+    501,
+    "Paystack Transfer is not implemented. Settle owed lines with offline EFT and mark paid_offline, or wait for Transfer + recipient KYC.",
+  );
 }
 
 export function listOwedPayoutObligations(limit = 50): Array<{

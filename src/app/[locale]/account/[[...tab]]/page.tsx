@@ -386,6 +386,9 @@ function Orders({ locale, userId }: { locale: string; userId: string }) {
 function payoutStatusLabel(status: string): string {
   if (status === "owed") return "owed · scheduled for offline bank transfer";
   if (status === "paid_offline") return "paid offline";
+  if (status === "transfer_pending") return "provider transfer pending (not offline)";
+  if (status === "transfer_success") return "provider transfer success";
+  if (status === "transfer_failed") return "provider transfer failed";
   return status;
 }
 
