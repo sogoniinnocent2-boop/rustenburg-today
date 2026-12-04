@@ -1491,6 +1491,8 @@ export function paymentProviderStatus(): {
   publicKeyConfigured: boolean;
   secretKeyConfigured: boolean;
   webhookSigningSecretConfigured: boolean;
+  /** PAYSTACK_TRANSFERS_ENABLED — false keeps Transfer API at 501. */
+  transfersEnabled: boolean;
   mode: string;
   modeSources: ReturnType<typeof paymentModeSources>;
 } {
@@ -1502,17 +1504,23 @@ export function paymentProviderStatus(): {
   const paystackKey = Boolean(paystackSecret());
   const publicKeyConfigured = Boolean(paystackPublicKey());
   const webhookSigningSecretConfigured = Boolean(paystackWebhookSigningSecret());
+  const transfersEnabled = paystackTransfersEnabled();
+  const baseFlags = {
+    publicKeyConfigured,
+    secretKeyConfigured: paystackKey,
+    webhookSigningSecretConfigured,
+    transfersEnabled,
+    mode,
+    modeSources,
+  };
 
   if (provider === "none" || provider === "") {
     return {
       provider: "none",
       enabled: false,
       reason: "No payment provider is configured. Payments stay disabled.",
-      publicKeyConfigured,
+      ...baseFlags,
       secretKeyConfigured: paystackKey,
-      webhookSigningSecretConfigured,
-      mode,
-      modeSources,
     };
   }
   if (provider === "paystack") {
@@ -1521,11 +1529,8 @@ export function paymentProviderStatus(): {
         provider: "paystack",
         enabled: false,
         reason: "Paystack is named, but PAYSTACK_SECRET_KEY is not set. Payments stay disabled.",
-        publicKeyConfigured,
+        ...baseFlags,
         secretKeyConfigured: false,
-        webhookSigningSecretConfigured,
-        mode,
-        modeSources,
       };
     }
     if (mode !== "sandbox" && mode !== "live") {
@@ -1533,11 +1538,8 @@ export function paymentProviderStatus(): {
         provider: "paystack",
         enabled: false,
         reason: `Paystack credentials are present, but payment_mode is '${mode || "disabled"}'. Set payment_mode to sandbox or live to enable checkout.`,
-        publicKeyConfigured,
+        ...baseFlags,
         secretKeyConfigured: true,
-        webhookSigningSecretConfigured,
-        mode,
-        modeSources,
       };
     }
     const webhookHint = webhookSigningSecretConfigured
@@ -1547,11 +1549,8 @@ export function paymentProviderStatus(): {
       provider: "paystack",
       enabled: true,
       reason: `Paystack is configured for ${mode} charges. ${webhookHint}`,
-      publicKeyConfigured,
+      ...baseFlags,
       secretKeyConfigured: true,
-      webhookSigningSecretConfigured,
-      mode,
-      modeSources,
     };
   }
   if (provider === "payfast" && !payfast) {
@@ -1559,21 +1558,15 @@ export function paymentProviderStatus(): {
       provider,
       enabled: false,
       reason: "PayFast is named, but the merchant id, key and passphrase are not all set. Payments stay disabled.",
-      publicKeyConfigured,
+      ...baseFlags,
       secretKeyConfigured: paystackKey,
-      webhookSigningSecretConfigured,
-      mode,
-      modeSources,
     };
   }
   return {
     provider,
     enabled: false,
     reason: "Provider settings may be present, but no sandbox payment has succeeded. Payments stay disabled.",
-    publicKeyConfigured,
+    ...baseFlags,
     secretKeyConfigured: paystackKey,
-    webhookSigningSecretConfigured,
-    mode,
-    modeSources,
   };
 }

@@ -102,6 +102,8 @@ test("GET /api/v1/payments/provider-status never returns secret values", async (
   assert.equal(payload.ok, true);
   assert.equal(typeof payload.data.secretKeyConfigured, "boolean");
   assert.equal(typeof payload.data.webhookSigningSecretConfigured, "boolean");
+  assert.equal(typeof (payload.data as { transfersEnabled?: boolean }).transfersEnabled, "boolean");
+  assert.equal((payload.data as { transfersEnabled?: boolean }).transfersEnabled, false);
   assert.ok(payload.data.modeSources?.effective);
   const raw = JSON.stringify(payload);
   assert.equal(raw.includes("sk_test_route"), false);
