@@ -1,6 +1,8 @@
 # Rustenburg Today — Master completion checklist
 
 **Baseline production:** Wave 1 @ `8e1b2df` / Railway `825fcfd4`  
+**Current GitHub main:** advancing on `main` (see `git log`)  
+**Latest verified Railway deploy:** `3aa6c12b` (SUCCESS) — redeploy after middleware fix pending  
 **Rule:** Update status with evidence. Never mark VERIFIED without smoke proof.
 
 Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFIED` · `BLOCKED`
@@ -9,31 +11,35 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| Premium auth redesign (News24-inspired, RT brand) | IN_PROGRESS | `src/app/[locale]/auth/[action]/page.tsx` |
-| Animated logo | IN_PROGRESS | `animated-brand-logo.tsx` + `auth-surface.css` |
-| Password show/hide | IN_PROGRESS | `password-field.tsx` |
-| Account menu outside-click | IN_PROGRESS | `account-menu.tsx` |
-| Design system tokens | IN_PROGRESS | parallel agent |
-| Homepage luxury transform | DONE | `src/app/[locale]/page.tsx`, `globals.css` hero/cluster rhythm |
-| Mega-menu navigation | DONE | `src/components/primary-nav.tsx`, `src/lib/divisions.ts` `megaMenuGroups` |
-| Public route shells / empty states | TODO | |
-| Responsive matrix | TESTED | `tests/responsive-layout.test.ts` + `scripts/responsive-route-probe.mjs` (360/768/1280); Wave 3 CSS overflow/mega/table/form hardening in `globals.css` / `auth-surface.css` |
+| Premium auth redesign (News24-inspired, RT brand) | VERIFIED | Prod `/en/auth/sign-in` shows Welcome Back; no OAuth secret leak |
+| Animated logo | VERIFIED | Prod HTML includes `rt-logo-stage` / `rt-logo-mark` |
+| Password show/hide | VERIFIED | Prod sign-in includes password toggle |
+| Account menu outside-click | DONE | `account-menu.tsx` |
+| Design system tokens | DONE | `globals.css` + `surface-*` |
+| Homepage luxury transform | DONE | Commerce band + editorial hero |
+| Mega-menu navigation | DONE | `megaMenuGroups` + `primary-nav.tsx` |
+| Public route shells / empty states | DONE | Section surfaces + EmptyState catalogue isolation |
+| Responsive matrix | TESTED | `tests/responsive-layout.test.ts` + probe script |
+| Locale loading skeletons | DONE | `[locale]/loading.tsx` |
 
 ## Wave 3 — Platforms & ops
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Admin dashboard polish | TODO | |
-| Department provisioning UX | TODO | 29 desks need staff accounts (not broken auth) |
-| Ticketing lifecycle | IN_PROGRESS | Organiser desk UX (ticket type select for complimentary, EmptyState/SectionHeading/StatusPill); live charge still BLOCKED on Paystack secrets |
-| Property / business / marketplace / ads | IN_PROGRESS | Catalogue sections use EmptyState/SectionHeading/StatusPill; `CATALOGUE_SECTIONS` excludes wires from business/marketplace/property/ads; cart checkout empty/error polish; ad reporting = real viewable impressions/clicks only (`campaignStats`); campaign payment pills use verified/waived (not invented paid). Evidence: `tests/campaign-unpaid.test.ts`, `tests/property-viewing.test.ts`, `tests/subscriptions-cart-education.test.ts` |
-| Analytics / email / SEO / security | DONE | Privacy collect `POST /api/v1/analytics/collect` + admin real aggregates; robots/sitemap/noindex for private shells; OAuth buttons hidden until configured; email brand templates (SMTP optional). Evidence: `tests/ops-seo-analytics.test.ts`, `tests/responsive-layout.test.ts` |
-| E2E 28 journeys | TODO | |
-| Production deploy + smoke | TODO | Use `railway up` (GitHub push alone does not ship image) |
+| My Rustenburg dashboard | DONE | Real SQLite aggregates |
+| Admin dashboard polish | DONE | Real counts + Paystack readiness pills |
+| Department provisioning UX | DONE | Create / assign / assign-all desks |
+| Private-route HTTP redirect | TESTED | Middleware `PRIVATE_ROOTS` → `/auth/sign-in` |
+| Ticketing lifecycle | IN_PROGRESS | QR/check-in/commission present; live charge BLOCKED |
+| Property / business / marketplace / ads | DONE | Empty states + honest campaign stats; unpaid until verified |
+| Search filters + empty states | DONE | `search/page.tsx` |
+| Analytics / email / SEO / security | DONE | Collect endpoint, robots/sitemap noindex, OAuth gated |
+| E2E 28 journeys | IN_PROGRESS | Existing 153 unit/integration suite; journey expansion in flight |
+| Production deploy + smoke | DEPLOYED | Health users=19; auth redesign live; payments disabled honestly |
 
 ## Owner blockers
 
-1. `PAYSTACK_SECRET_KEY` + `PAYSTACK_WEBHOOK_SECRET`
-2. OAuth app credentials (Google / Apple / Facebook)
+1. `PAYMENT_PROVIDER=paystack` + `PAYSTACK_SECRET_KEY` + `PAYSTACK_WEBHOOK_SECRET` (+ public key / `PAYMENT_MODE`)
+2. OAuth: `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`, Apple set, `FACEBOOK_APP_ID` / `FACEBOOK_APP_SECRET`
 3. Offsite backup `BACKUP_S3_*`
-4. Editorial content fill
+4. Editorial content fill + remaining department staff accounts (provisioning UI ready)
