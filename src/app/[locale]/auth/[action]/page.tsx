@@ -80,7 +80,6 @@ export default async function AuthPage({ params, searchParams }: { params: Promi
             <button className={button}>{t(locale, "save")}</button>
           </form>
         ) : null}
-        <p className="mt-8 text-xs text-muted">The Product Of The Elite Crew (Pty) Ltd.</p>
       </div>
     </div>
   );
