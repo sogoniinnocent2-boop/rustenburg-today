@@ -13,11 +13,15 @@ import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn
 import { useTestDatabase } from "../src/server/init";
 import {
   applyPaymentWebhook,
+  getMyPayoutBankProfile,
+  getPayoutBankProfileForSettlement,
+  getPayoutBankProfileSummary,
   listMyPayoutObligations,
   listMyPayoutObligationsCsv,
   listOwedPayoutObligations,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
+  upsertPayoutBankProfile,
 } from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
 import { addTicketType, createTicketOrder, releaseExpiredTicketHolds } from "../src/server/platform";
@@ -384,4 +388,38 @@ test("seller statement lists beneficiary payout obligations read-only", () => {
   const csv = listMyPayoutObligationsCsv(seller.id);
   assert.match(csv, /^id,reference_type,reference_id,gross_cents,fee_cents,net_cents,status,created_at,notes\n/);
   assert.match(csv, new RegExp(`${order.id},8000,160,7840,owed`));
+});
+
+test("payout bank profile captures offline settlement details without claiming Transfer", () => {
+  assert.equal(getMyPayoutBankProfile(seller.id), null);
+  const saved = upsertPayoutBankProfile(seller, {
+    accountName: "Seller Trading CC",
+    bankName: "FNB",
+    accountNumber: "62-0123-4567",
+    bankCode: "250655",
+  });
+  assert.equal(saved.account_number, "6201234567");
+  assert.equal(saved.account_last4, "4567");
+  assert.equal(saved.bank_code, "250655");
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0034_payout_bank_profiles"));
+
+  const mine = getMyPayoutBankProfile(seller.id);
+  assert.equal(mine?.account_name, "Seller Trading CC");
+  assert.equal(mine?.account_number, "6201234567");
+
+  const summary = getPayoutBankProfileSummary(seller.id);
+  assert.equal(summary?.account_last4, "4567");
+  assert.equal(summary && "account_number" in summary, false);
+
+  assert.throws(
+    () => getPayoutBankProfileForSettlement(buyer, seller.id),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+  const forAdmin = getPayoutBankProfileForSettlement(admin, seller.id);
+  assert.equal(forAdmin?.account_number, "6201234567");
+
+  assert.throws(
+    () => upsertPayoutBankProfile(seller, { accountName: "X", bankName: "FNB", accountNumber: "12" }),
+    (error: unknown) => error instanceof AppError && error.status === 400,
+  );
 });

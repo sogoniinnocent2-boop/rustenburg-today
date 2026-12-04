@@ -108,6 +108,28 @@ export default async function SafeTrackPage({ params, searchParams }: { params: 
       <section className="glass-card grid gap-3 p-6">
         <h2 className="text-2xl font-semibold">Household</h2>
         <ul>{safety.households.map((item) => <li key={item.id}>{item.name}</li>)}</ul>
+        {safety.familySlots ? (
+          <div className="rounded-2xl border border-black/5 bg-white/60 p-3 text-sm dark:border-white/10 dark:bg-white/5">
+            <p>
+              Family slots: {safety.familySlots.reserved} of {safety.familySlots.slot_limit || 0} used
+              ({safety.familySlots.members} active · {safety.familySlots.pending_invites} pending invite
+              {safety.familySlots.pending_invites === 1 ? "" : "s"} · {safety.familySlots.slots_remaining} remaining).
+            </p>
+            {safety.familySlots.slot_limit <= 0 ? (
+              <p className="mt-1">
+                Invites need an active family plan with household slots.{" "}
+                <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/plans?audience=personal")}>
+                  Open personal plans
+                </Link>
+                .
+              </p>
+            ) : safety.familySlots.slots_remaining <= 0 ? (
+              <p className="mt-1">This household has reached its family slot limit. Upgrade the owner&apos;s plan or withdraw a pending invite before adding more people.</p>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">Create a household to see family slot usage from the owner&apos;s personal plan.</p>
+        )}
         <form action={safeTrackAction} className="grid gap-3 sm:grid-cols-[1fr_auto]">
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="intent" value="household" />

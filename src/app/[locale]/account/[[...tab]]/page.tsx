@@ -17,7 +17,7 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
-import { listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments } from "@/server/payments";
+import { getMyPayoutBankProfile, listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 
 const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
@@ -391,6 +391,7 @@ function payoutStatusLabel(status: string): string {
 
 function SellerStatement({ locale, userId }: { locale: string; userId: string }) {
   const rows = listBeneficiaryPayoutObligations(userId);
+  const bank = getMyPayoutBankProfile(userId);
   const owed = rows.filter((row) => row.status === "owed");
   const owedTotal = owed.reduce((sum, row) => sum + row.net_cents, 0);
   return (
@@ -412,6 +413,37 @@ function SellerStatement({ locale, userId }: { locale: string; userId: string })
           Orders
         </Link>
       </p>
+      <section className="space-y-3 rounded-2xl bg-white p-4 dark:bg-white/5">
+        <h3 className="font-serif text-xl">Payout bank details</h3>
+        <p className="text-sm text-muted">
+          Stored for offline EFT and future Transfer readiness. Saving a profile does not create a Paystack recipient and does not move money.
+        </p>
+        {bank ? (
+          <p className="text-sm">
+            On file: {bank.account_name} · {bank.bank_name}
+            {bank.bank_code ? ` · code ${bank.bank_code}` : ""} · ****{bank.account_last4}
+          </p>
+        ) : (
+          <p className="text-sm">No bank profile on file yet.</p>
+        )}
+        <form action={orderAction} className="grid max-w-lg gap-3">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="payout_bank" />
+          <Field label="Account holder name">
+            <input name="accountName" required defaultValue={bank?.account_name || ""} className={control} autoComplete="name" />
+          </Field>
+          <Field label="Bank name">
+            <input name="bankName" required defaultValue={bank?.bank_name || ""} className={control} placeholder="e.g. Absa, FNB, Capitec" />
+          </Field>
+          <Field label="Bank code (optional, for future Transfer)">
+            <input name="bankCode" defaultValue={bank?.bank_code || ""} className={control} inputMode="numeric" placeholder="Branch / Paystack bank code" />
+          </Field>
+          <Field label="Account number">
+            <input name="accountNumber" required defaultValue={bank?.account_number || ""} className={control} inputMode="numeric" autoComplete="off" />
+          </Field>
+          <button className={button}>{bank ? "Update bank details" : "Save bank details"}</button>
+        </form>
+      </section>
       {rows.length ? (
         <ul className="space-y-2">
           {rows.map((row) => (

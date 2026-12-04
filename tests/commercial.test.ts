@@ -12,7 +12,7 @@ import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { createDocument, solveSudoku, solveWord, dailyLetters } from "../src/server/studio";
 import { pendingHistoryNotes, submitHistoryNote } from "../src/server/heritage";
-import { acceptInvite, createHousehold, inviteAdult } from "../src/server/safetrack";
+import { acceptInvite, createHousehold, householdSlotUsage, inviteAdult, mySafety } from "../src/server/safetrack";
 import { putSetting } from "../src/server/store";
 import { useTestDatabase } from "../src/server/init";
 import { applyPaymentWebhook } from "../src/server/payments";
@@ -254,5 +254,17 @@ test("SafeTrack invites enforce the household owner's familySlotLimit", () => {
   );
   acceptInvite(guestA, pending!.id);
   assert.equal(get<{ c: number }>("SELECT COUNT(*) as c FROM st_members WHERE household_id = ? AND membership_status = 'active'", home)?.c, 2);
+
+  const usage = householdSlotUsage(customer, home);
+  assert.equal(usage.slot_limit, 3);
+  assert.equal(usage.members, 2);
+  assert.equal(usage.pending_invites, 1);
+  assert.equal(usage.reserved, 3);
+  assert.equal(usage.slots_remaining, 0);
+  assert.equal(usage.viewer_is_owner, true);
+  const safety = mySafety(customer);
+  assert.equal(safety.familySlots?.household_id, home);
+  assert.equal(safety.familySlots?.slots_remaining, 0);
+
   cancelPlan(customer);
 });

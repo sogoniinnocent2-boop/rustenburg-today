@@ -117,6 +117,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyRenewalReminder(db);
   applyPayoutObligations(db);
   applyCodingChallengeQuestions(db);
+  applyPayoutBankProfiles(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -543,6 +544,33 @@ function applyCodingChallengeQuestions(db: DatabaseSync): void {
   for (const row of coding) insertQuestion.run(...row);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0033_coding_challenge", stamp);
+}
+
+/**
+ * Seller/organiser bank details for offline EFT and future Paystack Transfer readiness.
+ * Does not initiate transfers — profile capture only.
+ */
+function applyPayoutBankProfiles(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0034_payout_bank_profiles")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payout_bank_profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id),
+      account_name TEXT NOT NULL,
+      bank_name TEXT NOT NULL,
+      bank_code TEXT,
+      account_number TEXT NOT NULL,
+      account_last4 TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0034_payout_bank_profiles",
+    new Date().toISOString(),
+  );
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

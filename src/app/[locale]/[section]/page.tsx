@@ -469,8 +469,13 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
   if (!key) return <Empty locale={locale} />;
   const rows = listRecords(key);
   if (!rows.length) {
-    const createSections = new Set(["tourism", "health", "property"]);
-    return createSections.has(section) ? <Empty locale={locale} createHref={`/${section}/new`} /> : <Empty locale={locale} />;
+    const createLabels: Record<string, string> = {
+      tourism: "Add a tourism place",
+      health: "Add a health provider",
+      property: "List a property",
+    };
+    const createLabel = createLabels[section];
+    return createLabel ? <Empty locale={locale} createHref={`/${section}/new`} createLabel={createLabel} /> : <Empty locale={locale} />;
   }
   return grid(locale, rows, (item) => ({ href: `/${section}/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || item.biography || ""), meta: section === "notices" ? (item.expires_at ? `Valid until ${String(item.expires_at).slice(0, 16)}` : "No expiry recorded") : item.price_cents ? formatRand(item.price_cents) : undefined }));
 }

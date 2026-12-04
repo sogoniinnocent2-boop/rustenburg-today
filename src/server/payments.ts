@@ -5,7 +5,7 @@ import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { hasPermission, requirePermission } from "./permissions";
 import { audit, setting } from "./store";
-import type { SessionUser } from "./auth";
+import { assertActive, type SessionUser } from "./auth";
 import { issueTicketCodes } from "./platform";
 
 export type PaymentReferenceType = "order" | "course" | "campaign" | "ticket" | "subscription";
@@ -177,6 +177,146 @@ export function listMyPayoutObligations(userId: string, limit = 100): SellerPayo
 /** Alias used by the account seller statement tab. */
 export function listBeneficiaryPayoutObligations(userId: string): SellerPayoutObligation[] {
   return listMyPayoutObligations(userId);
+}
+
+export type PayoutBankProfilePublic = {
+  account_name: string;
+  bank_name: string;
+  bank_code: string | null;
+  account_last4: string;
+  updated_at: string;
+  /** True when a profile row exists — not a KYC or Paystack recipient claim. */
+  on_file: true;
+};
+
+export type PayoutBankProfileOwner = PayoutBankProfilePublic & {
+  account_number: string;
+};
+
+function normalizeBankAccountNumber(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 6 || digits.length > 16) {
+    throw new AppError(400, "Enter a bank account number between 6 and 16 digits");
+  }
+  return digits;
+}
+
+function normalizeBankCode(raw: string | null | undefined): string | null {
+  const value = (raw || "").trim();
+  if (!value) return null;
+  if (!/^\d{3,10}$/.test(value)) throw new AppError(400, "Bank code must be 3–10 digits when provided");
+  return value;
+}
+
+/**
+ * Capture seller/organiser bank details for offline settlement and future Transfer readiness.
+ * Does not create a Paystack recipient or move money.
+ */
+export function upsertPayoutBankProfile(
+  user: SessionUser,
+  input: { accountName: string; bankName: string; accountNumber: string; bankCode?: string | null },
+): PayoutBankProfileOwner {
+  ensureReady();
+  assertActive(user);
+  const accountName = input.accountName.trim().slice(0, 120);
+  const bankName = input.bankName.trim().slice(0, 80);
+  if (accountName.length < 2) throw new AppError(400, "Enter the account holder name");
+  if (bankName.length < 2) throw new AppError(400, "Enter the bank name");
+  const accountNumber = normalizeBankAccountNumber(input.accountNumber);
+  const bankCode = normalizeBankCode(input.bankCode);
+  const last4 = accountNumber.slice(-4);
+  const stamp = new Date().toISOString();
+  const existing = get<{ user_id: string }>("SELECT user_id FROM payout_bank_profiles WHERE user_id = ?", user.id);
+  if (existing) {
+    run(
+      `UPDATE payout_bank_profiles
+       SET account_name = ?, bank_name = ?, bank_code = ?, account_number = ?, account_last4 = ?, updated_at = ?
+       WHERE user_id = ?`,
+      accountName,
+      bankName,
+      bankCode,
+      accountNumber,
+      last4,
+      stamp,
+      user.id,
+    );
+  } else {
+    run(
+      `INSERT INTO payout_bank_profiles
+        (user_id, account_name, bank_name, bank_code, account_number, account_last4, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      user.id,
+      accountName,
+      bankName,
+      bankCode,
+      accountNumber,
+      last4,
+      stamp,
+      stamp,
+    );
+  }
+  audit(user.id, existing ? "payout_bank.update" : "payout_bank.create", "payout_bank_profile", user.id, {
+    bank_name: bankName,
+    bank_code: bankCode,
+    account_last4: last4,
+  });
+  return {
+    on_file: true,
+    account_name: accountName,
+    bank_name: bankName,
+    bank_code: bankCode,
+    account_number: accountNumber,
+    account_last4: last4,
+    updated_at: stamp,
+  };
+}
+
+/** Owner view of their payout bank profile (full account number). */
+export function getMyPayoutBankProfile(userId: string): PayoutBankProfileOwner | null {
+  ensureReady();
+  if (!userId.trim()) return null;
+  const row = get<{
+    account_name: string;
+    bank_name: string;
+    bank_code: string | null;
+    account_number: string;
+    account_last4: string;
+    updated_at: string;
+  }>(
+    `SELECT account_name, bank_name, bank_code, account_number, account_last4, updated_at
+     FROM payout_bank_profiles WHERE user_id = ?`,
+    userId,
+  );
+  if (!row) return null;
+  return { on_file: true, ...row };
+}
+
+/** Masked profile for admin payout desks — never invents KYC or Transfer readiness. */
+export function getPayoutBankProfileSummary(userId: string): PayoutBankProfilePublic | null {
+  ensureReady();
+  if (!userId.trim()) return null;
+  const row = get<{
+    account_name: string;
+    bank_name: string;
+    bank_code: string | null;
+    account_last4: string;
+    updated_at: string;
+  }>(
+    `SELECT account_name, bank_name, bank_code, account_last4, updated_at
+     FROM payout_bank_profiles WHERE user_id = ?`,
+    userId,
+  );
+  if (!row) return null;
+  return { on_file: true, ...row };
+}
+
+/** Admin offline EFT helper — full account number only for payments.reconcile / admin.access. */
+export function getPayoutBankProfileForSettlement(actor: SessionUser, beneficiaryUserId: string): PayoutBankProfileOwner | null {
+  ensureReady();
+  if (!hasPermission(actor.id, "payments.reconcile") && !hasPermission(actor.id, "admin.access")) {
+    throw new AppError(403, "You do not have permission to do that");
+  }
+  return getMyPayoutBankProfile(beneficiaryUserId);
 }
 
 function csvEscape(value: string): string {

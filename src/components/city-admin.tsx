@@ -12,7 +12,7 @@ import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
 import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
-import { listOwedPayoutObligations, listRefundRequestedTickets } from "@/server/payments";
+import { getPayoutBankProfileSummary, listOwedPayoutObligations, listRefundRequestedTickets } from "@/server/payments";
 import { currentUser } from "@/server/session";
 
 export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
@@ -262,7 +262,9 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
       </p>
       {owed.length ? (
         <ul className="space-y-3">
-          {owed.map((row) => (
+          {owed.map((row) => {
+            const bank = getPayoutBankProfileSummary(row.beneficiary_user_id);
+            return (
             <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
               <p>
                 {row.reference_type} · {row.reference_id.slice(0, 8)}… · beneficiary {row.beneficiary_user_id.slice(0, 8)}…
@@ -270,6 +272,11 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
               <p>
                 Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net{" "}
                 <Money cents={row.net_cents} /> · {row.status}
+              </p>
+              <p className="text-muted">
+                {bank
+                  ? `Bank on file: ${bank.bank_name} · ${bank.account_name} · ****${bank.account_last4}${bank.bank_code ? ` · code ${bank.bank_code}` : ""} — offline EFT only; no Paystack Transfer`
+                  : "No payout bank profile on file for this beneficiary — collect details before offline EFT"}
               </p>
               <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
                 <HiddenLocale locale={locale} />
@@ -280,7 +287,8 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
                 <button className={button}>Mark paid offline</button>
               </form>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <p>0 owed payout obligations.</p>

@@ -565,6 +565,44 @@ export function fileConcern(user: SessionUser, body: string): string {
   return id;
 }
 
+export type HouseholdSlotUsage = {
+  household_id: string;
+  household_name: string;
+  members: number;
+  pending_invites: number;
+  reserved: number;
+  slot_limit: number;
+  slots_remaining: number;
+  owner_user_id: string;
+  viewer_is_owner: boolean;
+};
+
+/** Active members + pending invites against the household owner's family_slots entitlement. */
+export function householdSlotUsage(user: SessionUser, householdId: string): HouseholdSlotUsage {
+  assertActive(user);
+  member(householdId, user.id);
+  const home = get<{ id: string; name: string; created_by: string }>(
+    "SELECT id, name, created_by FROM st_households WHERE id = ?",
+    householdId,
+  );
+  if (!home) throw new AppError(404, "Household not found");
+  const members = householdMemberCount(householdId);
+  const pending = householdPendingInviteCount(householdId);
+  const reserved = members + pending;
+  const limit = familySlotLimit(home.created_by);
+  return {
+    household_id: home.id,
+    household_name: home.name,
+    members,
+    pending_invites: pending,
+    reserved,
+    slot_limit: limit,
+    slots_remaining: Math.max(limit - reserved, 0),
+    owner_user_id: home.created_by,
+    viewer_is_owner: home.created_by === user.id,
+  };
+}
+
 export function mySafety(user: SessionUser): {
   households: Array<{ id: string; name: string }>;
   grants: Array<{ id: string; grantee_user_id: string; display_name: string; permission: string; status: string }>;
@@ -572,10 +610,15 @@ export function mySafety(user: SessionUser): {
   dependants: Array<{ id: string; preferred_name: string; location_shared: number; authority_status: string; verification_status: string; relationship_type: string; guardian_id: string }>;
   invites: Array<{ id: string; name: string }>;
   incidents: Array<{ id: string; reference_code: string; incident_type: string; status: string; created_at: string }>;
+  familySlots: HouseholdSlotUsage | null;
 } {
   assertActive(user);
+  const households = all<{ id: string; name: string }>(
+    "SELECT h.id, h.name FROM st_households h JOIN st_members m ON m.household_id = h.id WHERE m.user_id = ? AND m.membership_status = 'active'",
+    user.id,
+  );
   return {
-    households: all("SELECT h.id, h.name FROM st_households h JOIN st_members m ON m.household_id = h.id WHERE m.user_id = ? AND m.membership_status = 'active'", user.id),
+    households,
     grants: all("SELECT g.id, g.grantee_user_id, p.display_name, g.permission, g.status FROM st_grants g JOIN profiles p ON p.user_id = g.grantee_user_id WHERE g.subject_user_id = ? ORDER BY g.created_at DESC", user.id),
     contacts: all("SELECT c.id, c.contact_user_id, p.display_name, c.kind FROM st_contacts c JOIN profiles p ON p.user_id = c.contact_user_id WHERE c.owner_user_id = ?", user.id),
     dependants: all(
@@ -586,6 +629,7 @@ export function mySafety(user: SessionUser): {
     ),
     invites: all("SELECT i.id, h.name FROM st_invitations i JOIN st_households h ON h.id = i.household_id JOIN users u ON lower(u.email) = i.email WHERE u.id = ? AND i.status = 'pending'", user.id),
     incidents: all("SELECT id, reference_code, incident_type, status, created_at FROM st_incidents WHERE initiated_by = ? OR subject_user_id = ? ORDER BY created_at DESC", user.id, user.id),
+    familySlots: households[0] ? householdSlotUsage(user, households[0].id) : null,
   };
 }
 

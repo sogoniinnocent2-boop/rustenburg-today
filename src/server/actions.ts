@@ -26,7 +26,7 @@ import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, react
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
-import { initializePaystackPayment, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, type PaymentReferenceType } from "./payments";
+import { initializePaystackPayment, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, upsertPayoutBankProfile, type PaymentReferenceType } from "./payments";
 import { attemptChallenge, codingChallengeSet, createHomework, decideTutorBooking, gradeCodingChallenge, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
@@ -718,9 +718,20 @@ export async function orderAction(form: FormData): Promise<void> {
       createProductReview(user, text(form, "id"), Number(text(form, "rating")), text(form, "body"));
       redirect(`/${locale}/marketplace/${text(form, "slug")}?notice=reviewed`);
     }
+    if (intent === "payout_bank") {
+      upsertPayoutBankProfile(user, {
+        accountName: text(form, "accountName"),
+        bankName: text(form, "bankName"),
+        accountNumber: text(form, "accountNumber"),
+        bankCode: text(form, "bankCode") || null,
+      });
+      redirect(`/${locale}/account/seller?notice=saved`);
+    }
     const order = createOrder(user, text(form, "id"), Number(text(form, "quantity") || 1), text(form, "fulfilment") === "delivery" ? "delivery" : "collection", text(form, "notes"));
     redirect(`/${locale}/account/orders?notice=unpaid&order=${order.id}`);
   } catch (error) {
+    const intent = text(form, "intent");
+    if (intent === "payout_bank") fail(locale, "/account/seller", error);
     fail(locale, `/marketplace/${text(form, "slug")}`, error);
   }
 }
