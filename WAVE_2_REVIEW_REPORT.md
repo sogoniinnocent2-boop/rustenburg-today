@@ -13,7 +13,7 @@
 | --- | --- |
 | `985c982` | Contact 404 fix + Wave 2 docs/evidence (earlier) |
 | `6917794` | **About page** — The Elite Crew (Pty) Ltd attribution |
-| *(pending)* | Local staging docs + admin workflow staging tests + this report |
+| `50826eb` | Local staging docs + admin workflow staging tests + this report |
 
 ---
 
