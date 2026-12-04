@@ -3,6 +3,7 @@ node_modules
 .next-prod
 .next-build
 data
+data-staging
 undefined
 .idea
 .env
