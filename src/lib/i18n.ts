@@ -381,6 +381,7 @@ const catalog = [
   ["home.mainEditorial", "Main Editorial Story", "Hoof redaksionele storie", "Kanego e kgolo ya bokwadi"],
   ["home.mainEditorialKicker", "Rustenburg Today original journalism", "Rustenburg Today oorspronklike joernalistiek", "Bokwadi jwa ntlha jwa Rustenburg Today"],
   ["home.mainEditorialEmpty", "No approved original Rustenburg Today story is scheduled for the main editorial position yet.", "Geen goedgekeurde oorspronklike Rustenburg Today-storie is nog vir die hoof redaksionele plek geskeduleer nie.", "Ga go na kanego ya ntlha ya Rustenburg Today e e rulagantsweng bakeng sa maemo a bokwadi a magolo."],
+  ["home.mainEditorialEmptyHint", "This slot stays empty until an editor places a published original via Admin → Hero. Wire headlines and invented copy are never used here.", "Hierdie plek bly leeg totdat ’n redakteur ’n gepubliseerde oorspronklike storie via Admin → Hero plaas. Draad-opskrifte en uitgedinkte teks word nooit hier gebruik nie.", "Lefelo le le sala le se na sepe go fitlhela mookamedi a bea kanego ya ntlha e e phatlaladitsweng ka Admin → Hero. Dihlogo tsa terata le mokwalo o o tlhamilweng ga di dirisiwe fano."],
   ["home.readFullStory", "Read full story", "Lees die volle storie", "Bala kanego yotlhe"],
   ["home.rangeKicker", "Rustenburg and North West", "Rustenburg en Noordwes", "Rustenburg le Bokone Bophirima"],
   ["home.rangeTitle", "A story still being written.", "’n Storie wat nog geskryf word.", "Kanego e e sa ntse e kwalwa."],

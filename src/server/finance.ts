@@ -190,6 +190,10 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
   };
 }
 
+/**
+ * Platform-wide analytics for administrators with admin.access.
+ * Department desks must use departmentAnalyticsSnapshot() — this never scopes by desk.
+ */
 export function analyticsSnapshot(user: SessionUser): AnalyticsSnapshot {
   ensureReady();
   requirePermission(user.id, "admin.access");

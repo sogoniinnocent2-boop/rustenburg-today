@@ -204,6 +204,73 @@ export function coverageBySection(): Array<{ section_slug: string; editors: numb
   return desks.map((section_slug) => ({ section_slug, editors: counts.get(section_slug) || 0 }));
 }
 
+export type DepartmentAnalyticsSnapshot = {
+  section: string;
+  available: boolean;
+  pageViews7Days: number;
+  pageViews30Days: number;
+  articleViews: number;
+  publishedStories: number;
+};
+
+/**
+ * Department-scoped analytics from analytics_events (page_view paths) + article.view_count.
+ * Assigned desks only see their own section — never platform-wide admin totals.
+ */
+export function departmentAnalyticsSnapshot(user: SessionUser, section: string): DepartmentAnalyticsSnapshot {
+  ensureReady();
+  requireAssigned(user, section);
+  const slug = section.trim().toLowerCase();
+  if (!isManageableSection(slug)) throw new AppError(400, "Choose a department page");
+
+  if (!get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'analytics_events'")) {
+    return { section: slug, available: false, pageViews7Days: 0, pageViews30Days: 0, articleViews: 0, publishedStories: 0 };
+  }
+
+  const stamp = Date.now();
+  const since7 = new Date(stamp - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const since30 = new Date(stamp - 30 * 24 * 60 * 60 * 1000).toISOString();
+  // Match /{locale}/{section}[/…] and bare /{section}[/…] — one path segment only (GLOB).
+  const localeExact = `/*/` + slug;
+  const localeChild = `/*/` + slug + `/*`;
+  const bareExact = `/` + slug;
+  const bareChild = `/` + slug + `/*`;
+
+  const pageViews = (since: string) =>
+    Number(
+      get<{ c: number }>(
+        `SELECT COUNT(*) as c FROM analytics_events
+         WHERE created_at >= ?
+           AND (event_name = 'page_view' OR event_name LIKE '%page_view%')
+           AND entity_type = 'page'
+           AND (
+             entity_id = ? OR entity_id GLOB ? OR entity_id GLOB ? OR entity_id GLOB ?
+           )`,
+        since,
+        bareExact,
+        localeExact,
+        localeChild,
+        bareChild,
+      )?.c ?? 0,
+    );
+
+  const articleRow = get<{ stories: number; views: number }>(
+    `SELECT COUNT(*) as stories, COALESCE(SUM(view_count), 0) as views
+     FROM articles
+     WHERE department_slug = ? AND status = 'published' AND deleted_at IS NULL AND is_demo = 0`,
+    slug,
+  );
+
+  return {
+    section: slug,
+    available: true,
+    pageViews7Days: pageViews(since7),
+    pageViews30Days: pageViews(since30),
+    articleViews: Number(articleRow?.views ?? 0),
+    publishedStories: Number(articleRow?.stories ?? 0),
+  };
+}
+
 function staffPassword(raw?: string): string {
   if (!raw) return randomToken(12);
   const password = raw.trim();

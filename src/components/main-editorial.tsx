@@ -3,12 +3,17 @@ import { localePath, t } from "@/lib/i18n";
 import type { NewsStoryCard } from "@/server/newsedition";
 
 export function MainEditorialStory({ locale, story }: { locale: string; story: NewsStoryCard | null }) {
+  // Never render wires, demos, or invented copy in the homepage main editorial slot.
   if (!story || !story.original || story.external) {
     return (
       <section className="main-editorial is-empty" aria-label={t(locale, "home.mainEditorial")}>
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald">{t(locale, "home.mainEditorialKicker")}</p>
         <h2 className="mt-2 font-serif text-3xl md:text-4xl">{t(locale, "home.mainEditorial")}</h2>
         <p className="mt-3 max-w-2xl text-sm text-muted">{t(locale, "home.mainEditorialEmpty")}</p>
+        <p className="mt-2 max-w-2xl text-sm text-muted">{t(locale, "home.mainEditorialEmptyHint")}</p>
+        <Link className="mt-5 inline-flex rounded-full border border-black/15 px-4 py-2 text-sm font-semibold text-forest dark:border-white/20 dark:text-cloud" href={localePath(locale, "/news")}>
+          {t(locale, "home.openNewsroom")}
+        </Link>
       </section>
     );
   }

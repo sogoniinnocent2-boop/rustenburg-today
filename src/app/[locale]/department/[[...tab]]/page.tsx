@@ -12,7 +12,14 @@ import { newsCategories } from "@/server/editorial";
 import { businessCategories } from "@/server/commerce";
 import { moduleByKey, moduleKeyForSection } from "@/server/city";
 import { ARTICLE_REACTIONS } from "@/lib/reactions";
-import { assignedSections, coverageBySection, deskItems, deskStoryReport, manageableSections } from "@/server/departments";
+import {
+  assignedSections,
+  coverageBySection,
+  departmentAnalyticsSnapshot,
+  deskItems,
+  deskStoryReport,
+  manageableSections,
+} from "@/server/departments";
 import { all } from "@/server/db";
 import { currentUser } from "@/server/session";
 import { deskPublishAction, signInAction } from "@/server/actions";
@@ -172,6 +179,7 @@ export default async function DepartmentPage({
   const meta = sectionBySlug(active)!;
   const items = deskItems(user.id, active);
   const report = deskStoryReport(user, active);
+  const analytics = departmentAnalyticsSnapshot(user, active);
   const moduleKey = moduleKeyForSection(active);
   const totalViews = report.reduce((sum, row) => sum + row.views, 0);
   const totalReactions = report.reduce((sum, row) => sum + row.reactions, 0);
@@ -231,6 +239,24 @@ export default async function DepartmentPage({
           </div>
         </section>
         <section className="space-y-8">
+          <div className="glass-card space-y-3 p-5">
+            <SectionHeading
+              title="Department analytics"
+              as="h2"
+              summary={`Only /${active} page_view paths and this desk’s article.view_count. Platform-wide admin analytics stay on Admin → Finance.`}
+            />
+            {!analytics.available ? (
+              <p className="text-sm text-muted">analytics_events table is not present.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <StatusPill tone="champagne">{analytics.pageViews7Days} page views · 7d</StatusPill>
+                <StatusPill tone="champagne">{analytics.pageViews30Days} page views · 30d</StatusPill>
+                <StatusPill tone="brand">{analytics.articleViews} article views</StatusPill>
+                <StatusPill tone="neutral">{analytics.publishedStories} published stories</StatusPill>
+              </div>
+            )}
+            <p className="text-xs text-muted">Zeros stay zero — other desks’ traffic is never mixed in.</p>
+          </div>
           <div className="glass-card space-y-3 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <SectionHeading

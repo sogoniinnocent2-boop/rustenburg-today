@@ -10,7 +10,7 @@ import { backupAction, moderateAction, reviewNewsAction } from "@/server/actions
 import { CityAdmin, adminDeskLinks, adminTabs } from "@/components/city-admin";
 import { modules } from "@/server/city";
 import { coverageBySection } from "@/server/departments";
-import { backupPlatformStatus } from "@/server/backup";
+import { adminOverviewAggregates } from "@/server/admin-overview";
 import { paymentProviderStatus } from "@/server/payments";
 
 export const metadata = { robots: { index: false, follow: false } };
@@ -50,28 +50,10 @@ export default async function AdminPage({
   if (active === "cms" && !user.roles.some((role) => ["administrator", "editor", "journalist"].includes(role))) {
     return <p role="alert" className="rounded-2xl bg-white p-6 dark:bg-white/5">Content management is limited to journalists, editors and administrators.</p>;
   }
-  const counts = {
-    users: count("SELECT COUNT(*) as count FROM users WHERE status = 'active'"),
-    articles: count("SELECT COUNT(*) as count FROM articles WHERE status = 'published'"),
-    pendingArticles: count("SELECT COUNT(*) as count FROM articles WHERE status = 'in_review'"),
-    posts: count("SELECT COUNT(*) as count FROM community_posts WHERE status = 'published'"),
-    reports: count("SELECT COUNT(*) as count FROM content_reports WHERE status = 'open'"),
-    businesses: count("SELECT COUNT(*) as count FROM businesses WHERE status = 'published' AND deleted_at IS NULL"),
-    properties: count("SELECT COUNT(*) as count FROM properties WHERE status = 'published' AND deleted_at IS NULL"),
-    listings: count("SELECT COUNT(*) as count FROM products WHERE listing_status = 'published'"),
-    jobs: count("SELECT COUNT(*) as count FROM jobs WHERE status = 'published'"),
-    events: count("SELECT COUNT(*) as count FROM events WHERE status = 'published'"),
-    unpaidOrders: count("SELECT COUNT(*) as count FROM marketplace_orders WHERE payment_status = 'unpaid'"),
-    paidMarketplace: count("SELECT COUNT(*) as count FROM marketplace_orders WHERE payment_status = 'paid'"),
-    ticketOrders: count("SELECT COUNT(*) as count FROM ticket_orders WHERE payment_status = 'paid'"),
-    pageViews: count("SELECT COUNT(*) as count FROM analytics_events WHERE event_name IN ('page_view','pageview')"),
-  };
-  const verifiedRevenueCents = Number(
-    get<{ sum: number }>(
-      "SELECT COALESCE(SUM(amount_cents),0) as sum FROM payments WHERE status = 'verified'",
-    )?.sum ?? 0,
-  );
-  const backup = backupPlatformStatus();
+  const overview = adminOverviewAggregates();
+  const counts = overview.totals;
+  const money = overview.money;
+  const backup = overview.backup;
   const deskCoverage = coverageBySection();
   const desksUnassigned = deskCoverage.filter((row) => row.editors === 0).length;
   const recentOrders = all<{ id: string; payment_status: string; order_status: string; total_cents: number }>(
@@ -126,9 +108,30 @@ export default async function AdminPage({
               </StatusPill>
             </div>
             <p className="text-sm text-muted">{paystack.reason}</p>
-            <p className="text-sm">
-              Verified successful payment sum (not pending): <Money cents={verifiedRevenueCents} />
-            </p>
+          </section>
+
+          <section className="glass-card space-y-3 p-4">
+            <SectionHeading
+              title="Money (verified vs pending)"
+              as="h3"
+              summary="Verified rows come from payments.status = verified only. Pending is not treated as revenue."
+            />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="rounded-2xl bg-white/70 px-4 py-3 text-sm dark:bg-white/5">
+                <StatusPill tone="accent">Verified</StatusPill>
+                <p className="mt-2 font-serif text-2xl text-forest dark:text-cloud">
+                  <Money cents={money.verifiedCents} />
+                </p>
+                <p className="text-muted">{money.verifiedCount} verified payment{money.verifiedCount === 1 ? "" : "s"}</p>
+              </div>
+              <div className="rounded-2xl bg-white/70 px-4 py-3 text-sm dark:bg-white/5">
+                <StatusPill tone={money.pendingCount ? "warn" : "neutral"}>Pending</StatusPill>
+                <p className="mt-2 font-serif text-2xl text-forest dark:text-cloud">
+                  <Money cents={money.pendingCents} />
+                </p>
+                <p className="text-muted">{money.pendingCount} pending payment{money.pendingCount === 1 ? "" : "s"} — not counted as paid</p>
+              </div>
+            </div>
           </section>
 
           <section className="glass-card space-y-2 p-4">
@@ -179,9 +182,30 @@ export default async function AdminPage({
             ) : null}
           </section>
 
-          <SectionHeading title="Platform totals" as="h2" summary="Active users, published content, and paid ticket orders from SQLite." />
+          <SectionHeading
+            title="Platform totals"
+            as="h2"
+            summary="Users, articles, events, businesses, properties, marketplace, unpaid orders, paid ticket orders, and page views — live SQLite only."
+          />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">
-            {Object.entries(counts).map(([key, value]) => (
+            {(
+              [
+                ["users", counts.users],
+                ["articles", counts.articles],
+                ["events", counts.events],
+                ["businesses", counts.businesses],
+                ["properties", counts.properties],
+                ["marketplace", counts.marketplace],
+                ["unpaidOrders", counts.unpaidOrders],
+                ["paidTicketOrders", counts.paidTicketOrders],
+                ["pageViews", counts.pageViews],
+                ["jobs", counts.jobs],
+                ["posts", counts.posts],
+                ["pendingArticles", counts.pendingArticles],
+                ["reports", counts.reports],
+                ["paidMarketplaceOrders", counts.paidMarketplaceOrders],
+              ] as const
+            ).map(([key, value]) => (
               <div key={key} className="glass-card reveal space-y-2 p-4">
                 <StatusPill tone={key.startsWith("pending") || key === "reports" || key === "unpaidOrders" ? (value ? "warn" : "neutral") : "champagne"}>
                   {key}
