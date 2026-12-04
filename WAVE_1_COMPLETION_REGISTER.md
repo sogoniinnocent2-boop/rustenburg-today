@@ -2,7 +2,8 @@
 
 **Branch:** `platform-completion/wave1`  
 **Date:** 2026-12-04  
-**Rule:** Unit / server-domain pass ≠ browser E2E PASS. Live payments and OAuth stay honest about production config.
+**Rule:** Unit / server-domain pass ≠ browser E2E PASS. Live payments and OAuth stay honest about production config.  
+**No production deploy from this wave.**
 
 | Feature | Status | Evidence | Remaining |
 | --- | --- | --- | --- |
@@ -13,9 +14,9 @@
 | Education hub | **PASS** (unit) / **PARTIAL** (browser) | Unit: challenges, certificates, typing/coding games, careers in `subscriptions-cart-education.test.ts`. Browser: `/en/education` **404 on production** | Deploy wave1; content fill; browser hub E2E |
 | My Rustenburg | **PARTIAL** | Route + auth gate in codebase (`src/app/[locale]/my/page.tsx`); production GET `/en/my` **404** (not deployed). Smoke documents expected redirect once live | Deploy; unauth redirect + authed hub browser proof |
 | Finance (admin snapshot) | **PASS** (unit) | `tests/finance-checkout.test.ts`; admin gate asserted in `tests/integration-routes.test.ts` | Staging/admin UI E2E (needs staging service) |
-| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Owed obligations + `paid_offline` in `finance-checkout.test.ts`; seller statement list | No automatic bank/Paystack Transfer; offline settlement only |
+| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Owed obligations + `paid_offline` in `finance-checkout.test.ts`; `listMyPayoutObligations` / seller statement; UI copy stays offline-settlement | No Paystack Transfer / automatic bank payout |
 | SafeTrack | **PASS** (unit) | `tests/platform.test.ts` safetrack consent/SOS/emergency; journey check-in honesty | Mobile live location app still absent (documented product limit) |
-| 32 desks (department assignments) | **PASS** (prior ops) / **PASS** (catalog unit) | Prior launch/audit: 32 desks × 3 editors. City desk catalog unit: **80** kinds in `tests/desks.test.ts` | Do not confuse catalog (80) with department assignment matrix (32) |
+| 32 desks (department assignments) | **PASS** (prior ops) / **PASS** (catalog unit) | Prior launch/audit: 32 desks × 3 editors. City desk catalog unit: **80** kinds in `tests/desks.test.ts`. Matrix harness: `tests/department-matrix-32.test.ts` (branch WIP if uncommitted) | Do not confuse catalog (80) with department assignment matrix (32) |
 | Staging (Railway) | **PARTIAL** | Empty env created: id `b659510c-7cdd-4d72-8b9b-e140b06984c1` — `evidence/wave1-staging/README.md`. CLI relinked to **production** | Owner: new empty volume (never production volume), staging vars, deploy service — see README / `BLOCKED.md` |
 | Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
 | Browser E2E | **PARTIAL** | Read-only prod GETs in `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` (**verdict PARTIAL**). Server function smoke: `tests/integration-routes.test.ts` **PASS** | Full authenticated browser E2E on staging after volume/vars; not claimed here |
@@ -33,6 +34,16 @@
 | Integration routes test (`ensureReady`) | PASS (3/3) |
 | Browser/public smoke | PARTIAL (health/home/plans OK; education/my/cart not on production) |
 
+## Payout settlement note (honest)
+
+Obligation rows and `paid_offline` are **not** provider payouts. Still required before claiming automatic bank settlement:
+
+1. Paystack Transfer (or similar) + beneficiary bank/KYC profile  
+2. Distinct transfer status model vs manual `paid_offline`  
+3. Idempotency / reconciliation and live `payment_mode` cutover  
+
+Until those land, UI and admin copy must keep saying bank transfer is **offline**.
+
 ## Blocker list (owner)
 
 1. **Staging usable deploy** — attach **new empty** volume + staging-only secrets; never bind `rustenburg-today-volume`.
@@ -41,3 +52,4 @@
 4. **OAuth apps** — credentials + live link proof.
 5. **Authenticated browser E2E** — blocked on staging readiness; unit pass is not a substitute.
 6. **Production deploy of wave1 routes** — `/en/education`, `/en/my`, `/en/cart` still 404 on live site (no production deploy from this wave).
+7. **Automatic payouts** — ledger stubs only; Transfer API not implemented.
