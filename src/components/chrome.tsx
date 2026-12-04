@@ -11,6 +11,7 @@ import { PageFlow } from "@/components/page-flow";
 import { CompactBar } from "@/components/compact-bar";
 import { FloatDock } from "@/components/float-dock";
 import { BrandLogo } from "@/components/brand-logo";
+import { AccountMenu } from "@/components/account-menu";
 import { MobileDock, PrimaryNav } from "@/components/primary-nav";
 import { unreadCount } from "@/server/alerts";
 
@@ -127,23 +128,14 @@ export async function Header({ locale, user, path }: { locale: Locale; user: Ses
             <BellIcon />
             {unread > 0 ? <span className="badge absolute -right-1 -top-1">{unread}</span> : null}
           </Link>
-          <details className="nav-drop nav-drop-end">
-            <summary className="nav-pill bar-link account-trigger max-w-[8.5rem] truncate bg-[#101827] font-semibold text-white">{user ? user.displayName.split(" ")[0] : t(locale, "account")}</summary>
-            <div className="nav-drop-panel glass-card text-graphite dark:text-cloud">
-              {user ? <Link className="nav-link" href={localePath(locale, "/account")}>{t(locale, "account")}</Link> : <Link className="nav-link" href={localePath(locale, "/auth/sign-in")}>{t(locale, "signIn")}</Link>}
-              {user ? null : <Link className="nav-link" href={localePath(locale, "/auth/sign-up")}>{t(locale, "register")}</Link>}
-              {user ? <Link className="nav-link" href={localePath(locale, "/safetrack")}>{t(locale, "nav.safetrack")}</Link> : null}
-              {LOCALES.map((item) => (
-                <Link key={item} className="nav-link" href={`/${item}${rest}`} hrefLang={item} lang={item}>{t(locale, `lang.${item}` as MessageKey)}</Link>
-              ))}
-              <form action={themeAction}>
-                <input type="hidden" name="return" value={path} />
-                <input type="hidden" name="theme" value={theme} />
-                <button className="nav-link w-full text-left">{theme === "dark" ? t(locale, "theme.dark") : t(locale, "theme.light")}</button>
-              </form>
-              {user ? <form action={signOutAction}><input type="hidden" name="locale" value={locale} /><button className="nav-link w-full text-left">{t(locale, "signOut")}</button></form> : null}
-            </div>
-          </details>
+          <AccountMenu
+            locale={locale}
+            path={path}
+            rest={rest}
+            theme={theme}
+            signedIn={Boolean(user)}
+            displayName={user?.displayName}
+          />
         </div>
       </div>
     </header>
