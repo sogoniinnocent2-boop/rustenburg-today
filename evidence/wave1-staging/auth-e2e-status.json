@@ -1,88 +1,78 @@
 {
-  "status": "partial",
-  "checkedAt": "2026-12-04T11:12:19.504Z",
+  "status": "pass",
+  "checkedAt": "2026-12-04T11:26:46.320Z",
   "base": "https://rustenburg-today-staging-staging.up.railway.app",
   "emailUsed": "ad***@rustenburg.today",
   "cookiePresent": true,
-  "myStatus": 307,
-  "financeStatus": 307,
+  "myStatus": 200,
+  "financeStatus": 200,
   "results": [
     {
-      "route": "/en/auth/sign-in?next=/my",
+      "route": "POST /api/v1/auth/login",
       "status": 200,
-      "location": "",
-      "ms": 3271,
-      "bytes": 63543,
-      "stackTrace": false,
-      "hasSignInForm": true
-    },
-    {
-      "route": "POST /en/auth/sign-in",
-      "status": 303,
-      "location": "/en",
-      "ms": 0,
-      "bytes": 0,
-      "stackTrace": false,
-      "actionIdFound": true,
-      "cookieCount": 2
+      "ok": true,
+      "hasSessionCookie": true,
+      "roles": [
+        "administrator"
+      ]
     },
     {
       "route": "/en/my",
-      "status": 307,
-      "location": "/en/auth/sign-in?next=/my",
-      "ms": 439,
-      "bytes": 36965,
+      "status": 200,
+      "location": "",
+      "ms": 541,
+      "bytes": 66201,
       "stackTrace": false
     },
     {
       "route": "/en/cart",
-      "status": 307,
-      "location": "/en/auth/sign-in?next=/cart",
-      "ms": 371,
-      "bytes": 37007,
+      "status": 200,
+      "location": "",
+      "ms": 409,
+      "bytes": 56919,
       "stackTrace": false
     },
     {
       "route": "/en/account",
-      "status": 307,
-      "location": "/en/auth/sign-in",
-      "ms": 321,
-      "bytes": 37643,
+      "status": 200,
+      "location": "",
+      "ms": 360,
+      "bytes": 63849,
       "stackTrace": false
     },
     {
       "route": "/en/admin/finance",
-      "status": 307,
-      "location": "/en/auth/sign-in?next=/admin",
-      "ms": 658,
-      "bytes": 12127,
+      "status": 200,
+      "location": "",
+      "ms": 401,
+      "bytes": 63516,
       "stackTrace": false
     },
     {
       "route": "/en/education",
       "status": 200,
       "location": "",
-      "ms": 442,
-      "bytes": 63461,
+      "ms": 358,
+      "bytes": 90193,
       "stackTrace": false
     },
     {
       "route": "/en/plans",
       "status": 200,
       "location": "",
-      "ms": 719,
-      "bytes": 61046,
+      "ms": 371,
+      "bytes": 84995,
       "stackTrace": false
     },
     {
       "route": "/api/v1/payments/provider-status",
       "status": 200,
       "location": "",
-      "ms": 806,
+      "ms": 309,
       "bytes": 355,
       "stackTrace": false
     }
   ],
   "hardFails": [],
-  "note": "Password never written to evidence. Rotate bootstrap password if it appeared in ops logs."
+  "note": "Password never written to evidence. Rotate bootstrap password if exposed in ops logs."
 }

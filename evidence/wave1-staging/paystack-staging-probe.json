@@ -1,10 +1,6 @@
 {
-  "checkedAt": "2026-12-04T11:18:30.438Z",
+  "checkedAt": "2026-12-04T11:29:46.069Z",
   "base": "https://rustenburg-today-staging-staging.up.railway.app",
-  "health": {
-    "status": 200,
-    "ok": true
-  },
   "providerStatus": {
     "http": 200,
     "enabled": false,
@@ -20,24 +16,8 @@
       "envOverridesDesk": true
     }
   },
-  "callback": {
-    "status": 303,
-    "location": "https://rustenburg-today-staging-staging.up.railway.app/en/payments/return?reference=probe-ref",
-    "usesPublicStagingHost": true
-  },
-  "webhook": {
-    "noSignature": {
-      "status": 503,
-      "bodyPreview": "{\"ok\":false,\"error\":{\"message\":\"Payment webhook secret is not configured\"}}"
-    },
-    "badLegacySignature": {
-      "status": 503,
-      "bodyPreview": "{\"ok\":false,\"error\":{\"message\":\"Paystack webhook secret is not configured\"}}"
-    }
-  },
   "verdict": {
     "secretsReady": false,
-    "callbackHostOk": true,
     "readyForSandboxCharge": false
   }
 }

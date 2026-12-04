@@ -1,0 +1,18 @@
+{
+  "checkedAt": "2026-12-04T11:25:00.000Z",
+  "stagingRailwayVars": {
+    "BACKUP_S3_ENDPOINT": false,
+    "BACKUP_S3_REGION": false,
+    "BACKUP_S3_BUCKET": false,
+    "BACKUP_S3_ACCESS_KEY": false,
+    "BACKUP_S3_SECRET_KEY": false,
+    "BACKUP_S3_PREFIX": false
+  },
+  "codePath": {
+    "module": "src/server/backup-s3.ts",
+    "runner": "npm run backup",
+    "setupDoc": "evidence/wave1-staging/BACKUP_S3_SETUP.md"
+  },
+  "verdict": "BLOCKED — owner must provision R2/S3 bucket credentials; same-volume restore alone is not durable DR",
+  "note": "Do not place BACKUP_S3_* only on the Railway /data volume runner; prefer ops machine or cron worker with independent credentials."
+}
