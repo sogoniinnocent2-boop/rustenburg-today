@@ -71,7 +71,7 @@ export default async function DepartmentPage({
     : assignedSections(user.id);
   if (!mine.length) {
     return (
-      <div className="surface-dashboard space-y-4 p-4 md:p-6">
+      <div className="surface-dashboard desk-overview space-y-6 p-4 md:p-6">
         <PageIntro locale={locale} title="Content desk" summary="This account is not assigned to a department yet." />
         <EmptyState
           locale={locale}
@@ -116,7 +116,7 @@ export default async function DepartmentPage({
     }
     const coveredMine = deskCards.filter((desk) => desk.editors > 0).length;
     return (
-      <div className="surface-dashboard space-y-6 p-4 md:p-6">
+      <div className="surface-dashboard desk-overview space-y-7 p-4 md:space-y-8 md:p-6">
         <PageIntro
           locale={locale}
           title="Your content desks"
@@ -192,7 +192,7 @@ export default async function DepartmentPage({
   const draftCount = storyDrafts + recordDrafts;
 
   return (
-    <div className="surface-dashboard space-y-6 p-4 md:p-6">
+    <div className="surface-dashboard desk-overview space-y-7 p-4 md:space-y-8 md:p-6">
       <PageIntro locale={locale} title={`${t(locale, meta.titleKey)} content desk`} summary={`${user.displayName} · keep /${active} informative for the public site.`} />
       <Notice error={query.error} notice={query.notice === "published" ? "Published on the public department page." : query.notice === "draft" ? "Saved as a draft." : query.notice === "staff-created" ? "Staff account created. One-time password is in data/." : query.notice} />
       <p className="text-sm"><Link className="font-semibold text-emerald" href={localePath(locale, "/department")}>All content desks</Link></p>

@@ -68,13 +68,21 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       : "surface-dashboard";
 
   return (
-    <div className={`${surface} space-y-2 p-3 md:p-5`}>
+    <div className={`section-stage ${surface} space-y-4 p-4 md:p-6`}>
       {intro}
       {query.notice === "held" ? <p className="mb-4 text-sm">Your report is waiting for review. It is not on the public feed.</p> : null}
       {query.notice === "draft" ? <p className="mb-4 text-sm">Saved as a draft. It is not on the public feed.</p> : null}
-      <div className="mb-6 flex flex-wrap gap-3 text-sm">
+      <div className="section-toolbar mb-2 flex flex-wrap items-center gap-3 text-sm">
         <Link className="rounded-full bg-emerald px-4 py-2 font-semibold text-white" href={localePath(locale, `/${section}/new`)}>{t(locale, "create")}</Link>
-        {section === "news" ? newsNavCategories().map((category) => <Link key={category.slug} className="rounded-full border px-3 py-2" href={localePath(locale, `/news/${category.slug}`)}>{category.name}</Link>) : null}
+        {section === "news" ? newsNavCategories().map((category) => <Link key={category.slug} className="section-filter-chip" href={localePath(locale, `/news/${category.slug}`)}>{category.name}</Link>) : null}
+        {section === "marketplace" ? (
+          <form method="get" className="section-search ml-auto flex min-w-[min(100%,16rem)] flex-1 gap-2 md:max-w-sm">
+            {query.category ? <input type="hidden" name="category" value={query.category} /> : null}
+            <label className="sr-only" htmlFor="section-q-marketplace">{t(locale, "search")}</label>
+            <input id="section-q-marketplace" name="q" defaultValue={query.q || ""} placeholder={t(locale, "search.placeholder")} className="min-w-0 flex-1 rounded-full border border-black/10 bg-white/80 px-3 py-2 dark:border-white/15 dark:bg-white/5" />
+            <button className="rounded-full bg-[#0B1F33] px-3 py-2 font-semibold text-white">{t(locale, "search")}</button>
+          </form>
+        ) : null}
       </div>
       {section !== "news" && !CATALOGUE_SECTIONS.has(section) ? <DepartmentStories locale={locale} section={section} /> : null}
       {section !== "news" && !CATALOGUE_SECTIONS.has(section) ? <DepartmentWires locale={locale} section={section} /> : null}
@@ -118,7 +126,7 @@ function DepartmentStories({ locale, section }: { locale: string; section: strin
       {headlines.length ? (
         <section className="space-y-3">
           <h2 className="font-serif text-2xl">Headline News</h2>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="catalogue-grid">
             {headlines.map((story) => (
               <StoryCard
                 key={story.id}
@@ -138,7 +146,7 @@ function DepartmentStories({ locale, section }: { locale: string; section: strin
       {stories.length ? (
         <section className="space-y-3">
           <h2 className="font-serif text-2xl">{t(locale, "ui.deskUpdates")}</h2>
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="catalogue-grid">
             {stories.map((story) => (
               <StoryCard
                 key={story.id}
@@ -179,7 +187,7 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
         {deskStories.length ? (
           <section className="space-y-3">
             <h2 className="font-serif text-2xl">{t(locale, "ui.deskUpdates")}</h2>
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="catalogue-grid">
               {deskStories.map((story) => (
                 <StoryCard
                   key={story.id}
@@ -255,11 +263,13 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
             </article>
           );
         }) : view === "following" ? <p className="text-sm">No public post from someone you follow yet.</p> : view === "drafts" ? null : userId ? (
-          <div className="glass-card px-6 py-12 text-center">
-            <p className="font-serif text-2xl text-forest dark:text-cloud">{t(locale, "empty")}</p>
-            <p className="mt-2 text-muted">Community posts stay free. Share a local update, question or notice.</p>
-            <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, "/community/new")}>Write a post</Link>
-          </div>
+          <EmptyState
+            locale={locale}
+            title={t(locale, "empty")}
+            hint="Community posts stay free. Share a local update, question or notice."
+            createHref="/community/new"
+            createLabel="Write a post"
+          />
         ) : <Empty locale={locale} />}
         <section className="space-y-2">
           <h2 className="font-serif text-2xl">Groups</h2>
@@ -672,7 +682,24 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
 
 function grid(locale: string, rows: Array<Record<string, unknown>>, map: (item: Record<string, unknown>) => { href: string; title: string; excerpt?: string; meta?: string; demo?: boolean }) {
   if (!rows.length) return <Empty locale={locale} />;
-  return <div className="grid gap-4 md:grid-cols-3">{rows.map((row) => { const card = map(row); return <StoryCard key={String(row.id || card.title)} locale={locale} href={localePath(locale, card.href)} title={card.title} excerpt={card.excerpt} meta={card.meta} demo={card.demo} />; })}</div>;
+  return (
+    <div className="catalogue-grid">
+      {rows.map((row) => {
+        const card = map(row);
+        return (
+          <StoryCard
+            key={String(row.id || card.title)}
+            locale={locale}
+            href={localePath(locale, card.href)}
+            title={card.title}
+            excerpt={card.excerpt}
+            meta={card.meta}
+            demo={card.demo}
+          />
+        );
+      })}
+    </div>
+  );
 }
 
 function formatRand(value: unknown): string {

@@ -11,7 +11,7 @@ export type EmptyStateProps = {
   children?: React.ReactNode;
 };
 
-/** Shared empty catalogue pattern — mirrors chrome `Empty` with optional overrides. */
+/** Shared empty catalogue pattern — honest premium editorial panel. */
 export function EmptyState({
   locale,
   title,
@@ -22,13 +22,15 @@ export function EmptyState({
   children,
 }: EmptyStateProps) {
   return (
-    <div className={`glass-card reveal px-6 py-12 text-center ${className}`.trim()}>
-      <p className="font-serif text-2xl text-forest dark:text-cloud">{title ?? t(locale, "empty")}</p>
-      <p className="mt-2 text-muted">{hint ?? t(locale, "empty.hint")}</p>
+    <div className={`empty-editorial reveal ${className}`.trim()}>
+      <div className="empty-editorial-accent" aria-hidden="true" />
+      <p className="empty-editorial-kicker">{t(locale, "empty.kicker")}</p>
+      <p className="empty-editorial-title">{title ?? t(locale, "empty")}</p>
+      <p className="empty-editorial-hint">{hint ?? t(locale, "empty.hint")}</p>
       {children}
       {createHref ? (
         <Link
-          className="press mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud"
+          className="empty-editorial-cta press"
           href={localePath(locale, createHref)}
         >
           {createLabel || t(locale, "create")}

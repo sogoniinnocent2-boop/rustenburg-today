@@ -67,10 +67,10 @@ export default async function AdminPage({
     count("SELECT COUNT(*) as count FROM role_requests WHERE status = 'pending'") +
     desksUnassigned;
   return (
-    <div className="surface-dashboard space-y-6 p-4 md:p-6">
+    <div className="surface-dashboard desk-overview space-y-7 p-4 md:space-y-8 md:p-6">
       <PageIntro locale={locale} title={t(locale, "admin")} summary={active === "dashboard" ? "Live SQLite aggregates — empty queues stay empty until real work arrives." : active} />
       <Notice error={query.error} notice={humanizeAdminNotice(query.notice, query.count, query.total)} />
-      <nav className="flex flex-wrap gap-2 text-sm" aria-label="City desks">
+      <nav className="desk-overview-nav flex flex-wrap gap-2 text-sm" aria-label="City desks">
         <a className={`rounded-full px-3 py-1 ${active === "dashboard" ? "bg-[#101827] text-[#F5F7FA]" : "bg-white"}`} href={`/${locale}/admin`}>
           Dashboard
         </a>

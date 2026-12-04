@@ -14,6 +14,7 @@ import { homeEdition } from "@/server/citydesk";
 import { cityDiscovery, publishedTickets } from "@/server/discover";
 import { locationAction } from "@/server/actions";
 import { liveCampaigns, listProducts } from "@/server/commerce";
+import { listCourses } from "@/server/city";
 import { approvedHero } from "@/server/media-library";
 import { listLocationChoices } from "@/server/platform";
 import { getMainEditorialStory, listHeadlineStories, listOfficialStories } from "@/server/newsedition";
@@ -21,6 +22,7 @@ import { MainEditorialStory } from "@/components/main-editorial";
 import { OfficialStories } from "@/components/official-stories";
 import { NewsSubscribe } from "@/components/news-subscribe";
 import { currentUser } from "@/server/session";
+import { EmptyState } from "@/components/ui/EmptyState";
 
 export default async function HomePage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams?: Promise<{ subscribe?: string; notice?: string }> }) {
   const { locale } = await params;
@@ -50,21 +52,23 @@ export default async function HomePage({ params, searchParams }: { params: Promi
   const ad = liveCampaigns("homepage-banner")[0];
   const market = listProducts({ locationId: selected?.id || undefined }).slice(0, 3);
   const ticketEvents = uniqueTicketEvents(publishedTickets()).slice(0, 3);
+  const courses = listCourses().slice(0, 3);
   const dateLocale = locale === "af" ? "af-ZA" : locale === "tn" ? "en-ZA" : "en-GB";
   const editionDate = new Intl.DateTimeFormat(dateLocale, { timeZone: "Africa/Johannesburg", weekday: "long", day: "numeric", month: "long" }).format(new Date());
   return (
     <div className="home-flow" lang={locale}>
       <HeroStage scenes={scenes}>
         <div className="cine-layout">
-          <div className="cine-copy">
+          <div className="cine-copy cine-copy-tight">
             <Mark />
             <p className="sr-only">{t(locale, "brand")} · {t(locale, "positioning")}</p>
-            <h1 className="cine-headline max-w-3xl font-serif text-5xl leading-[1.02] text-white md:text-6xl">{t(locale, "home.hero")}</h1>
-            <p className="cine-lead mt-3 max-w-xl text-lg text-[#F4F6F9]">{t(locale, "home.heroSupport")}</p>
+            <p className="cine-brand-line">{t(locale, "brand")}</p>
+            <h1 className="cine-headline max-w-2xl font-serif text-4xl leading-[1.05] text-white md:text-5xl">{t(locale, "home.hero")}</h1>
+            <p className="cine-lead mt-2 max-w-lg text-base text-[#F4F6F9] md:text-lg">{t(locale, "home.heroSupport")}</p>
             <form action={localePath(locale, "/search")} className="cine-search">
               <label className="sr-only" htmlFor="city-search">{t(locale, "search")}</label>
               <input id="city-search" name="q" placeholder={t(locale, "home.searchWide")} className="min-w-0 flex-1 bg-transparent px-4 py-3 text-[#101827] outline-none" />
-              <button className="m-1 rounded-full bg-[#101827] px-4 py-2 text-sm text-white">{t(locale, "search")}</button>
+              <button className="m-1 rounded-full bg-[#0B1F33] px-4 py-2 text-sm text-white">{t(locale, "search")}</button>
             </form>
             <form action={locationAction} className="cine-place cine-place-hero">
               <input type="hidden" name="locale" value={locale} />
@@ -146,37 +150,48 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      <section className="surface-commerce home-pad reveal">
+      <section className="surface-commerce home-pad section-stage reveal">
         <SectionHeading title={t(locale, "home.cityTrade")} summary={t(locale, "home.cityTradeNote")} className="home-section-head" />
-        <div className="home-trade">
-          <article className="panel-trade panel-tickets lift">
-            <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h3 className="font-serif text-2xl">{t(locale, "home.tickets")}</h3>
-              <Link href={localePath(locale, "/tickets")}>{t(locale, "home.allTickets")}</Link>
+        <div className="home-trade home-spotlight-grid">
+          <article className="home-spotlight panel-tickets lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon" aria-hidden="true"><ExploreIcon name="events" /></span>
+              <div>
+                <h3>{t(locale, "home.tickets")}</h3>
+                <Link href={localePath(locale, "/tickets")}>{t(locale, "home.allTickets")}</Link>
+              </div>
             </div>
             {ticketEvents.length ? (
-              <ul className="space-y-3">
+              <ul className="home-spotlight-list">
                 {ticketEvents.map((event) => (
                   <li key={event.id}>
-                    <Link className="font-semibold" href={localePath(locale, `/events/${event.slug}`)}>{event.title}</Link>
-                    <p className="text-sm opacity-90">{event.venue || event.fromPrice}</p>
+                    <Link href={localePath(locale, `/events/${event.slug}`)}>{event.title}</Link>
+                    <p>{event.venue || event.fromPrice}</p>
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm opacity-90">{t(locale, "home.noTickets")}</p>}
+            ) : (
+              <div className="home-spotlight-empty">
+                <p>{t(locale, "home.noTickets")}</p>
+                <Link href={localePath(locale, "/events/new")}>{t(locale, "home.spotlightCreateEvent")}</Link>
+              </div>
+            )}
           </article>
 
-          <article className="panel-trade panel-property lift">
-            <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h3 className="font-serif text-2xl">{t(locale, "home.property")}</h3>
-              <Link href={localePath(locale, "/property")}>{t(locale, "home.allProperty")}</Link>
+          <article className="home-spotlight panel-property lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon" aria-hidden="true"><ExploreIcon name="property" /></span>
+              <div>
+                <h3>{t(locale, "home.property")}</h3>
+                <Link href={localePath(locale, "/property")}>{t(locale, "home.allProperty")}</Link>
+              </div>
             </div>
             {city.properties.length ? (
-              <ul className="space-y-3">
+              <ul className="home-spotlight-list">
                 {city.properties.slice(0, 3).map((property) => (
                   <li key={String(property.id)}>
-                    <Link className="font-semibold" href={localePath(locale, `/property/${property.id}`)}>{String(property.title)}</Link>
-                    <p className="text-sm opacity-90">
+                    <Link href={localePath(locale, `/property/${property.id}`)}>{String(property.title)}</Link>
+                    <p>
                       {[property.listing_type, property.area_label, typeof property.price_cents === "number" ? formatMoney(property.price_cents) : null]
                         .filter(Boolean)
                         .map(String)
@@ -185,41 +200,128 @@ export default async function HomePage({ params, searchParams }: { params: Promi
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm opacity-90">{t(locale, "home.noProperty")}</p>}
+            ) : (
+              <div className="home-spotlight-empty">
+                <p>{t(locale, "home.noProperty")}</p>
+                <Link href={localePath(locale, "/property/new")}>{t(locale, "home.spotlightCreateProperty")}</Link>
+              </div>
+            )}
           </article>
 
-          <article className="panel-trade panel-market lift">
-            <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h3 className="font-serif text-2xl">{t(locale, "home.market")}</h3>
-              <Link href={localePath(locale, "/marketplace")}>{t(locale, "home.allMarket")}</Link>
+          <article className="home-spotlight panel-market lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon" aria-hidden="true"><ExploreIcon name="market" /></span>
+              <div>
+                <h3>{t(locale, "home.market")}</h3>
+                <Link href={localePath(locale, "/marketplace")}>{t(locale, "home.allMarket")}</Link>
+              </div>
             </div>
             {market.length ? (
-              <ul className="space-y-3">
+              <ul className="home-spotlight-list">
                 {market.map((product) => (
                   <li key={String(product.id)}>
-                    <Link className="font-semibold" href={localePath(locale, `/marketplace/${product.slug}`)}>{String(product.title)}</Link>
-                    <p className="text-sm opacity-90">{typeof product.price_cents === "number" ? formatMoney(product.price_cents) : ""}</p>
+                    <Link href={localePath(locale, `/marketplace/${product.slug}`)}>{String(product.title)}</Link>
+                    <p>{typeof product.price_cents === "number" ? formatMoney(product.price_cents) : ""}</p>
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm opacity-90">{t(locale, "home.noMarket")}</p>}
+            ) : (
+              <div className="home-spotlight-empty">
+                <p>{t(locale, "home.noMarket")}</p>
+                <Link href={localePath(locale, "/marketplace/new")}>{t(locale, "home.spotlightCreateMarket")}</Link>
+              </div>
+            )}
           </article>
 
-          <article className="panel-trade panel-work lift">
-            <div className="mb-3 flex items-baseline justify-between gap-2">
-              <h3 className="font-serif text-2xl">{t(locale, "home.work")}</h3>
-              <Link href={localePath(locale, "/jobs")}>{t(locale, "home.allJobs")}</Link>
+          <article className="home-spotlight panel-work lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon" aria-hidden="true"><ExploreIcon name="work" /></span>
+              <div>
+                <h3>{t(locale, "home.work")}</h3>
+                <Link href={localePath(locale, "/jobs")}>{t(locale, "home.allJobs")}</Link>
+              </div>
             </div>
             {city.jobs.length ? (
-              <ul className="space-y-3">
+              <ul className="home-spotlight-list">
                 {city.jobs.slice(0, 3).map((job) => (
                   <li key={String(job.id)}>
-                    <Link className="font-semibold" href={localePath(locale, `/jobs/${job.id}`)}>{String(job.title)}</Link>
-                    {job.job_type ? <p className="text-sm opacity-90">{String(job.job_type)}</p> : null}
+                    <Link href={localePath(locale, `/jobs/${job.id}`)}>{String(job.title)}</Link>
+                    {job.job_type ? <p>{String(job.job_type)}</p> : null}
                   </li>
                 ))}
               </ul>
-            ) : <p className="text-sm opacity-90">{t(locale, "home.noJobs")}</p>}
+            ) : (
+              <div className="home-spotlight-empty">
+                <p>{t(locale, "home.noJobs")}</p>
+                <Link href={localePath(locale, "/jobs/new")}>{t(locale, "home.spotlightCreateJob")}</Link>
+              </div>
+            )}
+          </article>
+        </div>
+      </section>
+
+      <section className="home-pad section-stage home-civic reveal">
+        <SectionHeading
+          kicker={t(locale, "home.civicKicker")}
+          title={t(locale, "home.civicTitle")}
+          summary={t(locale, "home.civicNote")}
+          className="home-section-head"
+        />
+        <div className="home-civic-grid">
+          <article className="home-spotlight home-spotlight-light lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon is-soft" aria-hidden="true"><ExploreIcon name="community" /></span>
+              <div>
+                <h3>{t(locale, "dept.community")}</h3>
+                <Link href={localePath(locale, "/community")}>{t(locale, "home.openCommunity")}</Link>
+              </div>
+            </div>
+            <p className="home-spotlight-count">{city.posts.length} {t(locale, "home.civicPostsLabel")}</p>
+            {city.posts.length ? (
+              <ul className="home-spotlight-list">
+                {city.posts.slice(0, 3).map((post) => (
+                  <li key={String(post.id)}>
+                    <Link href={localePath(locale, `/community/${post.id}`)}>{String(post.display_name)}</Link>
+                    <p>{String(post.body).slice(0, 110)}{String(post.body).length > 110 ? "…" : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="home-spotlight-empty is-light">
+                <p>{t(locale, "home.noCommunity")}</p>
+                <Link href={localePath(locale, "/community/new")}>{t(locale, "home.spotlightCreatePost")}</Link>
+              </div>
+            )}
+          </article>
+
+          <article className="home-spotlight home-spotlight-light lift">
+            <div className="home-spotlight-head">
+              <span className="home-spotlight-icon is-soft" aria-hidden="true"><ExploreIcon name="learn" /></span>
+              <div>
+                <h3>{t(locale, "dept.learn")}</h3>
+                <Link href={localePath(locale, "/learn")}>{t(locale, "home.openLearn")}</Link>
+              </div>
+            </div>
+            <p className="home-spotlight-count">{courses.length} {t(locale, "home.civicCoursesLabel")}</p>
+            {courses.length ? (
+              <ul className="home-spotlight-list">
+                {courses.map((course) => (
+                  <li key={String(course.id)}>
+                    <Link href={localePath(locale, `/learn/${course.slug}`)}>{String(course.title)}</Link>
+                    <p>{String(course.description || "").slice(0, 110)}{String(course.description || "").length > 110 ? "…" : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                locale={locale}
+                className="home-spotlight-empty-state"
+                title={t(locale, "home.noLearn")}
+                hint={t(locale, "home.noLearnHint")}
+                createHref="/learn"
+                createLabel={t(locale, "home.openLearn")}
+              />
+            )}
           </article>
         </div>
       </section>

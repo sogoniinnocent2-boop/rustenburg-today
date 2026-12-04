@@ -243,11 +243,11 @@ export function Footer({ locale, user }: { locale: string; user: SessionUser | n
 
 export function PageIntro({ locale, kicker, title, summary, disclaimer }: { locale: string; kicker?: string; title: string; summary?: string; disclaimer?: string }) {
   return (
-    <header lang={locale} className="glass-card liquid mb-8 max-w-3xl px-6 py-6">
-      {kicker ? <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald">{kicker}</p> : null}
-      <h1 className="mt-2 font-serif text-4xl leading-tight text-forest dark:text-cloud md:text-5xl">{title}</h1>
-      {summary ? <p className="mt-3 text-lg text-muted">{summary}</p> : null}
-      {disclaimer ? <p className="mt-4 rounded-2xl border border-white/70 bg-white/40 px-4 py-3 text-sm dark:border-white/10 dark:bg-white/5">{disclaimer}</p> : null}
+    <header lang={locale} className="section-intro glass-card liquid mb-6 max-w-3xl px-6 py-6 md:mb-8">
+      {kicker ? <p className="section-intro-kicker">{kicker}</p> : null}
+      <h1 className="section-intro-title">{title}</h1>
+      {summary ? <p className="section-intro-summary">{summary}</p> : null}
+      {disclaimer ? <p className="section-intro-disclaimer">{disclaimer}</p> : null}
     </header>
   );
 }
@@ -260,11 +260,13 @@ export function Notice({ error, notice }: { error?: string; notice?: string }) {
 
 export function Empty({ locale, createHref, createLabel }: { locale: string; createHref?: string; createLabel?: string }) {
   return (
-    <div className="glass-card px-6 py-12 text-center">
-      <p className="font-serif text-2xl text-forest dark:text-cloud">{t(locale, "empty")}</p>
-      <p className="mt-2 text-muted">{t(locale, "empty.hint")}</p>
+    <div className="empty-editorial">
+      <div className="empty-editorial-accent" aria-hidden="true" />
+      <p className="empty-editorial-kicker">{t(locale, "empty.kicker")}</p>
+      <p className="empty-editorial-title">{t(locale, "empty")}</p>
+      <p className="empty-editorial-hint">{t(locale, "empty.hint")}</p>
       {createHref ? (
-        <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, createHref)}>
+        <Link className="empty-editorial-cta" href={localePath(locale, createHref)}>
           {createLabel || t(locale, "create")}
         </Link>
       ) : null}
@@ -287,15 +289,15 @@ function cardKind(href: string): string {
 export function StoryCard({ locale, href, title, excerpt, meta, demo, sponsored, image, video }: { locale: string; href: string; title: string; excerpt?: string; meta?: string; demo?: boolean; sponsored?: boolean; image?: string | null; video?: string | null }) {
   const kind = cardKind(href);
   return (
-    <article className={`glass-card card-${kind} lift flex h-full flex-col overflow-hidden p-0`}>
-      {image ? <Link href={href} className="block"><img src={image} alt="" className="h-44 w-full object-cover" /></Link> : null}
-      <div className="flex flex-1 flex-col p-5">
+    <article className={`pub-card glass-card card-${kind} lift flex h-full flex-col overflow-hidden p-0`}>
+      {image ? <Link href={href} className="pub-card-media"><img src={image} alt="" /></Link> : <div className="pub-card-rule" aria-hidden="true" />}
+      <div className="pub-card-body flex flex-1 flex-col p-5">
         <div className="mb-3 flex gap-2 text-xs font-semibold uppercase tracking-wide">
           {sponsored ? <span className="rounded-full bg-white/80 px-2 py-1 text-forest">{t(locale, "sponsored")}</span> : null}
           {demo ? <span className="rounded-full bg-forest px-2 py-1 text-cloud">{t(locale, "demo")}</span> : null}
           {video ? <span className="rounded-full bg-emerald px-2 py-1 text-white">{t(locale, "ui.video")}</span> : null}
         </div>
-        <h2 className="font-serif text-2xl leading-snug text-forest dark:text-cloud"><Link href={href}>{title}</Link></h2>
+        <h2 className="pub-card-title font-serif text-2xl leading-snug text-forest dark:text-cloud"><Link href={href}>{title}</Link></h2>
         {excerpt ? <p className={`mt-2 flex-1 text-sm text-muted ${kind === "social" ? "text-base leading-6" : ""}`}>{excerpt}</p> : null}
         {meta ? <p className="card-meta mt-4 text-xs uppercase tracking-wide text-emerald">{meta}</p> : null}
       </div>
