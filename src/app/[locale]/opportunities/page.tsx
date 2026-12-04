@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
 import { PageIntro } from "@/components/chrome";
+import { DestinationChips } from "@/components/ui/DestinationChips";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { listCourses, listJobs, listRecords } from "@/server/city";
 import { logPageView } from "@/server/store";
@@ -96,6 +97,18 @@ export default async function OpportunitiesHubPage({ params }: { params: Promise
         kicker={t(locale, "home.opportunities")}
         title={t(locale, "home.opportunities")}
         summary="Jobs, bursaries, youth openings and learning in one place. Empty lanes stay empty until real records are published."
+      />
+      <DestinationChips
+        locale={locale}
+        links={[
+          { href: "/jobs", label: "Jobs" },
+          { href: "/jobs?kind=bursary", label: "Bursaries" },
+          { href: "/learn", label: t(locale, "dept.learn") },
+          { href: "/events", label: t(locale, "nav.events") },
+          { href: "/calendar", label: t(locale, "nav.calendar") },
+          { href: "/weekend", label: "Weekend guide" },
+          { href: "/submit", label: t(locale, "nav.submissionCentre") },
+        ]}
       />
       <div className="hub-lane-grid">
         {lanes.map((lane) => (

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
 import { PageIntro } from "@/components/chrome";
+import { DestinationChips } from "@/components/ui/DestinationChips";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { listEvents } from "@/server/city";
 import { logPageView } from "@/server/store";
@@ -37,18 +38,22 @@ export default async function CommunityCalendarPage({ params }: { params: Promis
         title="Community calendar"
         summary="Published events only. Workshops, concerts, community meetings and training appear here when organisers publish them."
       />
+      <DestinationChips
+        locale={locale}
+        links={[
+          { href: "/events", label: t(locale, "nav.events") },
+          { href: "/tickets", label: t(locale, "nav.tickets") },
+          { href: "/weekend", label: "Weekend guide" },
+          { href: "/opportunities", label: t(locale, "nav.opportunities") },
+          { href: "/submit", label: t(locale, "nav.submissionCentre") },
+        ]}
+      />
       <div className="flex flex-wrap gap-2 text-sm">
         <Link className="rounded-full bg-emerald px-4 py-2 font-semibold text-white" href={localePath(locale, "/events/new")}>
           Create an event
         </Link>
         <Link className="rounded-full border border-black/10 px-4 py-2 font-semibold" href={localePath(locale, "/events")}>
           All events
-        </Link>
-        <Link className="rounded-full border border-black/10 px-4 py-2 font-semibold" href={localePath(locale, "/tickets")}>
-          Tickets
-        </Link>
-        <Link className="rounded-full border border-black/10 px-4 py-2 font-semibold" href={localePath(locale, "/weekend")}>
-          Weekend guide
         </Link>
       </div>
 
@@ -78,7 +83,16 @@ export default async function CommunityCalendarPage({ params }: { params: Promis
           hint="The calendar stays empty until organisers publish real events with dates."
           createHref="/events/new"
           createLabel="Create an event"
-        />
+        >
+          <p className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link className="section-filter-chip" href={localePath(locale, "/weekend")}>
+              Weekend guide
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/submit")}>
+              {t(locale, "nav.submissionCentre")}
+            </Link>
+          </p>
+        </EmptyState>
       )}
     </div>
   );

@@ -98,6 +98,23 @@ export function NewsroomHome({ locale }: { locale: string }) {
         </Link>
       </nav>
 
+      <section className="glass-card flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald">Contribute</p>
+          <p className="mt-1 text-sm text-muted">
+            Submit a local story for editorial review. Tip-offs stay off the live feed until a desk publishes or approves them.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link className="rounded-full bg-emerald px-4 py-2 text-sm font-semibold text-white" href={localePath(locale, "/news/new")}>
+            Submit a story
+          </Link>
+          <Link className="rounded-full border border-black/10 px-4 py-2 text-sm font-semibold dark:border-white/15" href={localePath(locale, "/submit")}>
+            Submission centre
+          </Link>
+        </div>
+      </section>
+
       {edition.breaking.length ? (
         <section className="glass-card space-y-2 p-4" aria-label="Breaking news">
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#1d4e89]">Breaking</p>

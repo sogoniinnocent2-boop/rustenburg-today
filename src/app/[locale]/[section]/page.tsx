@@ -59,6 +59,8 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
   const user = await currentUser();
   if (ANALYTICS_SECTIONS.has(section)) logPageView(`/${section}`, user?.id || null);
   const division = divisionForSlug(section);
+  const businessCats = section === "business" ? businessCategories() : [];
+  const marketCats = section === "marketplace" ? marketplaceCategories() : [];
   const intro = <PageIntro locale={locale} kicker={division ? t(locale, division.labelKey) : t(locale, "department")} title={t(locale, meta.titleKey)} summary={t(locale, meta.summaryKey)} disclaimer={meta.disclaimerKey ? t(locale, meta.disclaimerKey) : undefined} />;
   if (query.error) return <div>{intro}<p role="alert">{query.error}</p></div>;
   const surface = CATALOGUE_SECTIONS.has(section)
@@ -74,14 +76,38 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       {query.notice === "draft" ? <p className="mb-4 text-sm">Saved as a draft. It is not on the public feed.</p> : null}
       <div className="section-toolbar mb-2 flex flex-wrap items-center gap-3 text-sm">
         <Link className="rounded-full bg-emerald px-4 py-2 font-semibold text-white" href={localePath(locale, `/${section}/new`)}>{t(locale, "create")}</Link>
+        {CATALOGUE_SECTIONS.has(section) ? (
+          <Link className="section-filter-chip" href={localePath(locale, "/submit")}>{t(locale, "nav.submissionCentre")}</Link>
+        ) : null}
         {section === "news" ? newsNavCategories().map((category) => <Link key={category.slug} className="section-filter-chip" href={localePath(locale, `/news/${category.slug}`)}>{category.name}</Link>) : null}
+        {section === "business"
+          ? (
+            <>
+              <Link className={`section-filter-chip ${!query.category ? "is-active" : ""}`} href={localePath(locale, "/business")}>All</Link>
+              {businessCats.map((row) => (
+                <Link key={row.slug} className={`section-filter-chip ${query.category === row.slug ? "is-active" : ""}`} href={localePath(locale, `/business?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
+              ))}
+            </>
+          )
+          : null}
         {section === "marketplace" ? (
-          <form method="get" className="section-search ml-auto flex min-w-[min(100%,16rem)] flex-1 gap-2 md:max-w-sm">
-            {query.category ? <input type="hidden" name="category" value={query.category} /> : null}
-            <label className="sr-only" htmlFor="section-q-marketplace">{t(locale, "search")}</label>
-            <input id="section-q-marketplace" name="q" defaultValue={query.q || ""} placeholder={t(locale, "search.placeholder")} className="min-w-0 flex-1 rounded-full border border-black/10 bg-white/80 px-3 py-2 dark:border-white/15 dark:bg-white/5" />
-            <button className="rounded-full bg-[#0B1F33] px-3 py-2 font-semibold text-white">{t(locale, "search")}</button>
-          </form>
+          <>
+            <Link className={`section-filter-chip ${!query.category ? "is-active" : ""}`} href={localePath(locale, "/marketplace")}>All</Link>
+            {marketCats.map((row) => (
+              <Link key={row.slug} className={`section-filter-chip ${query.category === row.slug ? "is-active" : ""}`} href={localePath(locale, `/marketplace?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
+            ))}
+            <form method="get" className="section-search ml-auto flex min-w-[min(100%,16rem)] flex-1 gap-2 md:max-w-sm">
+              {query.category ? <input type="hidden" name="category" value={query.category} /> : null}
+              <label className="sr-only" htmlFor="section-q-marketplace">{t(locale, "search")}</label>
+              <input id="section-q-marketplace" name="q" defaultValue={query.q || ""} placeholder={t(locale, "search.placeholder")} className="min-w-0 flex-1 rounded-full border border-black/10 bg-white/80 px-3 py-2 dark:border-white/15 dark:bg-white/5" />
+              <button className="rounded-full bg-[#0B1F33] px-3 py-2 font-semibold text-white">{t(locale, "search")}</button>
+            </form>
+          </>
+        ) : null}
+        {section === "property" || section === "events" ? (
+          <Link className="section-filter-chip ml-auto md:ml-0" href={localePath(locale, section === "events" ? "/calendar" : "/property")}>
+            {section === "events" ? t(locale, "nav.calendar") : t(locale, "home.allProperty")}
+          </Link>
         ) : null}
       </div>
       {section !== "news" && !CATALOGUE_SECTIONS.has(section) ? <DepartmentStories locale={locale} section={section} /> : null}
@@ -309,7 +335,6 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
   if (section === "marketplace") {
     const fees = platformFeeSummary();
     const products = listProducts({ q, category });
-    const categories = marketplaceCategories();
     return (
       <div className="space-y-4">
         <SectionHeading
@@ -333,14 +358,6 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
             List a product
           </Link>
         </p>
-        {categories.length ? (
-          <p className="flex flex-wrap gap-2 text-sm">
-            <Link className={`rounded-full border px-3 py-1 ${!category ? "font-semibold" : ""}`} href={localePath(locale, "/marketplace")}>All</Link>
-            {categories.map((row) => (
-              <Link key={row.slug} className={`rounded-full border px-3 py-1 ${category === row.slug ? "font-semibold" : ""}`} href={localePath(locale, `/marketplace?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
-            ))}
-          </p>
-        ) : null}
         {products.length
           ? grid(locale, products, (item) => ({ href: `/marketplace/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: formatRand(item.price_cents) }))
           : (
@@ -424,12 +441,23 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
           hint="Organisers publish events here. Tickets are reserved unpaid until Paystack verifies a charge (or free tickets issue immediately)."
           createHref="/events/new"
           createLabel="Create an event"
-        />
+        >
+          <p className="mt-4 flex flex-wrap justify-center gap-2">
+            <Link className="section-filter-chip" href={localePath(locale, "/calendar")}>
+              {t(locale, "nav.calendar")}
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/weekend")}>
+              Weekend guide
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/submit")}>
+              {t(locale, "nav.submissionCentre")}
+            </Link>
+          </p>
+        </EmptyState>
       );
   }
   if (section === "business") {
     const rows = listBusinesses(category);
-    const categories = businessCategories();
     const verifiedCount = rows.filter((row) => row.verification_status === "verified").length;
     return (
       <div className="space-y-4">
@@ -445,12 +473,17 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
         <p className="text-sm text-muted">
           Only published directory rows appear below. Register a business to apply; verification is separate from news publishing.
         </p>
-        {categories.length ? (
-          <p className="flex flex-wrap gap-2 text-sm">
-            <Link className={`rounded-full border px-3 py-1 ${!category ? "font-semibold" : ""}`} href={localePath(locale, "/business")}>All</Link>
-            {categories.map((row) => (
-              <Link key={row.slug} className={`rounded-full border px-3 py-1 ${category === row.slug ? "font-semibold" : ""}`} href={localePath(locale, `/business?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
-            ))}
+        {rows.length ? (
+          <p className="text-sm">
+            Own a listed business?{" "}
+            <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/business")}>
+              Browse the directory
+            </Link>
+            , open the listing, then use{" "}
+            <span className="font-semibold">Claim this business</span> on that page — evidence is reviewed before ownership changes.{" "}
+            <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/submit")}>
+              {t(locale, "nav.submissionCentre")}
+            </Link>
           </p>
         ) : null}
         {rows.length
@@ -462,7 +495,15 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
               hint="Register a local business. It stays pending until verification — news stories are never listed as businesses."
               createHref="/business/new"
               createLabel="Register a business"
-            />
+            >
+              <p className="mt-4 text-sm">
+                <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/submit")}>
+                  {t(locale, "nav.submissionCentre")}
+                </Link>
+                {" — "}
+                for news, events and other desks. Claims for an existing listing start on that business page.
+              </p>
+            </EmptyState>
           )}
       </div>
     );

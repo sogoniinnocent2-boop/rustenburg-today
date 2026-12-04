@@ -8,10 +8,11 @@ import { megaMenuGroups } from "@/lib/divisions";
 const primaryNav: Array<[string, MessageKey]> = [
   ["/", "nav.home"],
   ["/news", "nav.news"],
+  ["/events", "nav.events"],
   ["/map", "nav.explore"],
   ["/business", "nav.business"],
   ["/marketplace", "nav.marketplace"],
-  ["/jobs", "nav.opportunities"],
+  ["/opportunities", "nav.opportunities"],
 ];
 
 const actionNav: Array<[string, MessageKey, string]> = [
@@ -29,7 +30,7 @@ export function MobileDock({ locale, signedIn }: { locale: Locale; signedIn: boo
   const items: Array<[string, MessageKey]> = [
     ["/", "nav.home"],
     ["/news", "nav.news"],
-    ["/map", "nav.explore"],
+    ["/opportunities", "nav.opportunities"],
     ["/saved", "nav.saved"],
     [signedIn ? "/account" : "/auth/sign-in", "nav.profile"],
   ];

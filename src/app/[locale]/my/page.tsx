@@ -10,6 +10,7 @@ import { listApplications } from "@/server/city";
 import { listMyPayoutObligations } from "@/server/payments";
 import { listJobAlerts, listMyViewingRequests } from "@/server/platform";
 import { currentUser } from "@/server/session";
+import { listMySubmissions } from "@/server/submissions";
 import { logPageView } from "@/server/store";
 import { all, get } from "@/server/db";
 
@@ -49,6 +50,14 @@ export default async function MyRustenburgPage({
   const applications = listApplications(user.id).length;
   const jobAlerts = listJobAlerts(user.id).filter((row) => row.enabled).length;
   const myViewings = listMyViewingRequests(user.id, 5);
+  const mySubmissions = listMySubmissions(user.id);
+  const submissionCount = mySubmissions.length;
+  const pendingSubmissions = mySubmissions.filter((row) =>
+    ["SUBMITTED", "UNDER_REVIEW", "NEEDS_CHANGES"].includes(row.lifecycle),
+  ).length;
+  const ownedBusinesses = Number(
+    get<{ c: number }>("SELECT COUNT(*) as c FROM businesses WHERE owner_id = ? AND deleted_at IS NULL", user.id)?.c ?? 0,
+  );
   const recentOrders = all<{ id: string; payment_status: string; order_status: string; total_cents: number; created_at: string }>(
     "SELECT id, payment_status, order_status, total_cents, created_at FROM marketplace_orders WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 5",
     user.id,
@@ -92,6 +101,27 @@ export default async function MyRustenburgPage({
         summary={`Signed in as ${user.displayName}. Open only the tools on your account — this page does not replace the public homepage.`}
       />
       <Notice error={query.error} notice={query.notice} />
+
+      <section className="glass-card space-y-3 p-4 md:p-5" aria-label="Contribute">
+        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-emerald">Contribute</p>
+        <p className="text-sm text-muted">Send stories, events and listings for review — statuses update on My submissions.</p>
+        <div className="flex flex-wrap gap-2">
+          <Link className="rounded-full bg-emerald px-4 py-2 text-sm font-semibold text-white" href={localePath(locale, "/submit")}>
+            Submission centre
+          </Link>
+          <Link className="inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-2 text-sm font-semibold dark:border-white/15" href={localePath(locale, "/my/submissions")}>
+            <span>My submissions</span>
+            {submissionCount ? <StatusPill tone={pendingSubmissions ? "champagne" : "neutral"}>{submissionCount}</StatusPill> : null}
+          </Link>
+          <Link className="inline-flex items-center gap-2 rounded-full border border-black/10 px-4 py-2 text-sm font-semibold dark:border-white/15" href={localePath(locale, "/account/listings")}>
+            <span>Listings</span>
+            {ownedBusinesses ? <StatusPill tone="brand">{ownedBusinesses}</StatusPill> : null}
+          </Link>
+          <Link className="rounded-full border border-black/10 px-4 py-2 text-sm font-semibold dark:border-white/15" href={localePath(locale, "/business/new")}>
+            Register a business
+          </Link>
+        </div>
+      </section>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" aria-label="Account summary">
         {stats.map((item) => (

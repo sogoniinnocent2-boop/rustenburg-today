@@ -76,6 +76,8 @@ export const megaMenuGroups: MegaMenuGroup[] = [
     labelKey: "div.events",
     links: [
       { href: "/events", labelKey: "dept.events" },
+      { href: "/calendar", labelKey: "nav.calendar" },
+      { href: "/weekend", labelKey: "home.openWeekend" },
       { href: "/competitions", labelKey: "dept.competitions" },
       { href: "/tickets", labelKey: "nav.tickets" },
     ],
@@ -103,13 +105,22 @@ export const megaMenuGroups: MegaMenuGroup[] = [
     links: [
       { href: "/desks", labelKey: "nav.cityDesks" },
       { href: "/community", labelKey: "nav.posts" },
-      { href: "/calendar", labelKey: "dept.events" },
-      { href: "/weekend", labelKey: "home.openWeekend" },
       { href: "/safetrack", labelKey: "nav.safetrack" },
       { href: "/support", labelKey: "dept.support" },
       { href: "/voice", labelKey: "dept.voice" },
       { href: "/faith", labelKey: "dept.faith" },
       { href: "/family", labelKey: "dept.family" },
+    ],
+  },
+  {
+    id: "contribute",
+    labelKey: "nav.contribute",
+    links: [
+      { href: "/submit", labelKey: "submit" },
+      { href: "/my/submissions", labelKey: "nav.mySubmissions" },
+      { href: "/calendar", labelKey: "nav.calendar" },
+      { href: "/weekend", labelKey: "home.openWeekend" },
+      { href: "/notices", labelKey: "dept.notices" },
     ],
   },
   {

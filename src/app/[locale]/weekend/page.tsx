@@ -2,6 +2,7 @@ import Link from "next/link";
 import { formatMoney } from "@/lib/text";
 import { localePath, t } from "@/lib/i18n";
 import { PageIntro } from "@/components/chrome";
+import { DestinationChips } from "@/components/ui/DestinationChips";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { cityDiscovery } from "@/server/discover";
 import { listRecords } from "@/server/city";
@@ -33,6 +34,17 @@ export default async function WeekendGuidePage({ params }: { params: Promise<{ l
         kicker="Weekend"
         title="Rustenburg Today Weekend Guide"
         summary="A curated view of published events, offers, food and tourism for the coming weekend. Empty lanes mean nothing qualifying is published yet."
+      />
+      <DestinationChips
+        locale={locale}
+        links={[
+          { href: "/calendar", label: t(locale, "nav.calendar") },
+          { href: "/events", label: t(locale, "nav.events") },
+          { href: "/tickets", label: t(locale, "nav.tickets") },
+          { href: "/business", label: t(locale, "dept.business") },
+          { href: "/opportunities", label: t(locale, "nav.opportunities") },
+          { href: "/submit", label: t(locale, "nav.submissionCentre") },
+        ]}
       />
 
       <div className="hub-lane-grid">
