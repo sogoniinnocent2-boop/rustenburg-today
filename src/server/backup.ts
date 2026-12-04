@@ -109,7 +109,10 @@ export function createBackup(options?: { allowSameVolume?: boolean }): BackupSuc
   if (offsiteRoot === dataRoot || offsiteRoot.startsWith(`${dataRoot}${path.sep}`) || dataRoot.startsWith(`${offsiteRoot}${path.sep}`)) {
     fail("The off-site folder must be outside the application data directory.", localDb);
   }
-  if (!options?.allowSameVolume && path.parse(offsiteRoot).root.toLowerCase() === path.parse(dataRoot).root.toLowerCase()) {
+  const allowSame =
+    Boolean(options?.allowSameVolume) ||
+    /^(1|true|yes)$/i.test(String(process.env.BACKUP_ALLOW_SAME_VOLUME || "").trim());
+  if (!allowSame && path.parse(offsiteRoot).root.toLowerCase() === path.parse(dataRoot).root.toLowerCase()) {
     fail("The off-site folder is on the same disk as the application data. Choose a different disk.", localDb);
   }
   fs.mkdirSync(offsiteRoot, { recursive: true });

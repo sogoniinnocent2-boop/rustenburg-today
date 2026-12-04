@@ -22,6 +22,7 @@ import {
   markPayoutBankReviewedOffline,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
+  inspectPaystackTransferCapability,
   payoutBalanceSummary,
   reconcilePayoutObligation,
   schedulePaystackTransfer,
@@ -467,11 +468,13 @@ test("payout bank profile captures offline settlement details without claiming T
   assert.equal(getMyPayoutBankProfile(seller.id)?.kyc_status, "unverified");
 });
 
-test("schedulePaystackTransfer stays 501 until Transfer is implemented", () => {
+test("schedulePaystackTransfer stays 501 until Transfer is authorised", async () => {
   assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0036_payout_transfer_columns"));
-  assert.throws(
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0037_payout_transfer_recipient"));
+  await assert.rejects(
     () => schedulePaystackTransfer(admin, "00000000-0000-4000-8000-000000000001"),
-    (error: unknown) => error instanceof AppError && error.status === 501 && /Transfer is not implemented/i.test(error.message),
+    (error: unknown) =>
+      error instanceof AppError && error.status === 501 && /Transfer is not authorised|PAYSTACK_TRANSFERS_ENABLED/i.test(error.message),
   );
 });
 
@@ -506,5 +509,9 @@ test("payoutBalanceSummary and reconcilePayoutObligation link obligations to ver
   const balance = payoutBalanceSummary(seller.id);
   assert.ok(balance.owedCount >= 1);
   assert.equal(balance.transferProviderReady, false);
-  assert.match(balance.transferProviderReason, /not implemented/i);
+  assert.match(balance.transferProviderReason, /Transfer disabled|PAYSTACK_TRANSFERS_ENABLED/i);
+  const capability = inspectPaystackTransferCapability();
+  assert.equal(capability.transfersFlagEnabled, false);
+  assert.equal(capability.canAttemptTransferApi, false);
+  assert.ok(capability.blockers.some((row) => /PAYSTACK_TRANSFERS_ENABLED/i.test(row)));
 });

@@ -1,0 +1,61 @@
+{
+  "bootstrappedAt": "2026-12-04T10:29:00+02:00",
+  "updatedAt": "2026-12-04T12:35:00+02:00",
+  "projectId": "0ef0c480-c15e-41f3-8bc7-c9c0222070d8",
+  "environment": {
+    "name": "staging",
+    "id": "b659510c-7cdd-4d72-8b9b-e140b06984c1"
+  },
+  "service": {
+    "name": "rustenburg-today-staging",
+    "id": "44a9449c-d920-46a7-bb34-ee7e09344b0a"
+  },
+  "volume": {
+    "name": "rustenburg-today-staging-volume",
+    "id": "160b4794-d7fd-40d4-ae24-26727f43a6a2",
+    "mountPath": "/data",
+    "note": "NEW empty volume — not rustenburg-today-volume (production)"
+  },
+  "domain": "https://rustenburg-today-staging-staging.up.railway.app",
+  "deploymentId": "e8249196-9e14-4d85-a308-7e33b6d8022e",
+  "deploymentStatus": "SUCCESS",
+  "health": {
+    "url": "https://rustenburg-today-staging-staging.up.railway.app/api/v1/health",
+    "status": 200,
+    "body": {
+      "ok": true,
+      "data": {
+        "service": "rustenburg-today",
+        "database": "ok",
+        "users": 1,
+        "usersActive": 1
+      }
+    }
+  },
+  "routeSmoke": {
+    "en": 200,
+    "education": 200,
+    "plans": 200,
+    "my": "307 → /en/auth/sign-in?next=/my",
+    "cart": "307 → /en/auth/sign-in?next=/cart"
+  },
+  "variablesSet": [
+    "DATA_DIR=/data",
+    "SEED_DEMO=false",
+    "SESSION_SECRET=<generated>",
+    "PAYMENT_PROVIDER=paystack",
+    "PAYSTACK_PUBLIC_KEY=pk_test_f7b8810f8a43ab87692c48aafe67b7ba08853e48",
+    "PAYMENT_MODE=sandbox",
+    "NEXT_PUBLIC_SITE_URL=https://rustenburg-today-staging-staging.up.railway.app",
+    "BACKUP_OFFSITE_DIR=/data/../rt-offsite-backups",
+    "BACKUP_ALLOW_SAME_VOLUME=true",
+    "PAYSTACK_TRANSFERS_ENABLED=false"
+  ],
+  "variablesStillNeeded": [
+    "PAYSTACK_SECRET_KEY=sk_test_… (owner)",
+    "PAYSTACK_WEBHOOK_SECRET=whsec_… (owner)"
+  ],
+  "callbackUrl": "https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/callback",
+  "webhookUrl": "https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/webhook",
+  "productionUntouched": true
+}

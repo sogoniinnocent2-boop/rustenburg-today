@@ -268,7 +268,8 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
         Honest obligation stubs after verified marketplace or ticket payment. Nothing here is auto-paid —
         mark paid_offline only after an offline transfer. Count {finance.owedPayoutObligations.count} · net{" "}
         <Money cents={finance.owedPayoutObligations.netCents} /> · gross{" "}
-        <Money cents={finance.owedPayoutObligations.grossCents} />. Paystack Transfer stays 501.
+        <Money cents={finance.owedPayoutObligations.grossCents} />. Paystack Transfer stays 501 until
+        PAYSTACK_TRANSFERS_ENABLED is authorised.
       </p>
       {owed.length ? (
         <ul className="space-y-3">

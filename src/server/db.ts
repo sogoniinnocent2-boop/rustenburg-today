@@ -120,6 +120,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyPayoutBankProfiles(db);
   applyPayoutBankKycStatus(db);
   applyPayoutTransferColumns(db);
+  applyPayoutTransferRecipient(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -587,9 +588,9 @@ function applyPayoutBankKycStatus(db: DatabaseSync): void {
 }
 
 /**
- * Columns reserved for future Paystack Transfer / provider payouts.
- * Status values stay owed|paid_offline|cancelled until Transfer is implemented;
- * transfer_* columns stay NULL — schedulePaystackTransfer returns 501.
+ * Columns reserved for Paystack Transfer / provider payouts.
+ * Runtime writes transfer_* only when PAYSTACK_TRANSFERS_ENABLED=true and schedulePaystackTransfer succeeds;
+ * otherwise schedulePaystackTransfer stays honest 501.
  */
 function applyPayoutTransferColumns(db: DatabaseSync): void {
   const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
@@ -600,6 +601,17 @@ function applyPayoutTransferColumns(db: DatabaseSync): void {
   db.exec("CREATE INDEX IF NOT EXISTS idx_payout_obligations_transfer ON payout_obligations(transfer_status, created_at)");
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0036_payout_transfer_columns",
+    new Date().toISOString(),
+  );
+}
+
+/** Paystack Transfer recipient_code for ZA basa recipients — unused until transfers are authorised. */
+function applyPayoutTransferRecipient(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0037_payout_transfer_recipient")) return;
+  addColumn(db, "payout_bank_profiles", "provider_recipient_code", "TEXT");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0037_payout_transfer_recipient",
     new Date().toISOString(),
   );
 }

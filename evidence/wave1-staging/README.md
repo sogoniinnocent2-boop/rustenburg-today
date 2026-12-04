@@ -1,112 +1,57 @@
 # Wave 1 — Railway staging environment
 
 **Created:** 2026-12-04  
-**Command:** `railway environment new staging --json` (no `--duplicate production`)  
-**Result:** Environment created successfully.
+**Updated:** 2026-12-04 (service + volume + deploy SUCCESS)
 
 | Field | Value |
 | --- | --- |
 | Environment name | `staging` |
 | Environment ID | `b659510c-7cdd-4d72-8b9b-e140b06984c1` |
 | Project | `rustenburg-today` (`0ef0c480-c15e-41f3-8bc7-c9c0222070d8`) |
-| Service name | `rustenburg-today` |
-| Service ID | `6bcf2c6e-6bfa-43cc-b7fc-0f5b1e3d4029` |
-| CLI after create | Relinked to **production** (`railway environment link production` + service link) |
+| Staging service | `rustenburg-today-staging` (`44a9449c-d920-46a7-bb34-ee7e09344b0a`) |
+| Staging volume | `rustenburg-today-staging-volume` (`160b4794-…`) mounted at `/data` |
+| Public URL | https://rustenburg-today-staging-staging.up.railway.app |
+| Deploy | `e8249196-9e14-4d85-a308-7e33b6d8022e` **SUCCESS** |
+| Production service (do not confuse) | `rustenburg-today` (`6bcf2c6e-…`) |
 
 ## Critical constraint
 
 **Do NOT attach the production volume (`rustenburg-today-volume`) to staging.**  
-Staging must use a **new empty volume** so production SQLite / uploads are never shared or overwritten.
+Staging uses a **new empty volume** so production SQLite / uploads are never shared or overwritten.
 
-Confirm production still owns the live volume only:
+## Staging variables (current)
 
-```text
-railway volume list -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 -e 37ace515-d637-4b3c-aed6-640aac8a9529 --json
-```
-
-Production environment id (for contrast only): `37ace515-d637-4b3c-aed6-640aac8a9529`.
-
-## Owner next steps (required before staging is usable)
-
-### 0. Create a **staging service instance** (required first)
-
-Probe `2026-12-04` (`staging-probe-2026-12-04.json`): staging env exists, but `serviceInstances` and `volumeInstances` are both **empty**. Railway CLI 5.75 `volume add` uses the **linked** environment and needs a service instance in staging.
-
-In the Railway dashboard (or CLI deploy targeting staging), add/deploy the `rustenburg-today` service into **staging** **without** cloning the production volume binding. Then continue.
-
-### 1. Attach a **new empty** volume at `/data` (staging env only)
-
-```text
-railway environment link staging
-railway volume add -m /data --json
-railway volume list --json
-```
-
-Verify staging volumes (must **not** list `rustenburg-today-volume`).
-
-Optional rename after create (use the new volume id from `volume add` JSON — never the production volume id):
-
-```text
-railway volume update --volume <NEW_STAGING_VOLUME_ID> --name rustenburg-today-staging-volume --json
-```
-
-### 2. Set staging-only environment variables
-
-Generate a **new** session secret (never reuse production). Example:
-
-```text
-node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-```
-
-Then set vars on the staging environment / service (skip deploy while iterating with `--skip-deploys` if needed):
-
-```text
-railway variable set ^
-  DATA_DIR=/data ^
-  SEED_DEMO=false ^
-  SESSION_SECRET=<paste-new-random-secret> ^
-  PAYMENT_PROVIDER=none ^
-  -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 ^
-  -e b659510c-7cdd-4d72-8b9b-e140b06984c1 ^
-  -s 6bcf2c6e-6bfa-43cc-b7fc-0f5b1e3d4029 ^
-  --json
-```
-
-Also set staging-only site URL when the hostname is known:
-
-```text
-railway variable set NEXT_PUBLIC_SITE_URL=https://<staging-hostname> -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 -e b659510c-7cdd-4d72-8b9b-e140b06984c1 -s 6bcf2c6e-6bfa-43cc-b7fc-0f5b1e3d4029 --json
-```
-
-| Variable | Staging guidance |
+| Variable | Staging value |
 | --- | --- |
-| `DATA_DIR` | **`/data`** (matches the new empty volume mount) |
-| `SEED_DEMO` | **`false`** on shared staging unless owner deliberately wants labelled demos |
-| `SESSION_SECRET` | **New** random secret (never reuse production) |
-| `NEXT_PUBLIC_SITE_URL` | Staging URL (Railway `*.up.railway.app` or staging subdomain) |
-| `PAYMENT_PROVIDER` | `none` (or Paystack **sandbox** keys only) |
-| `PAYSTACK_SECRET_KEY` / public key | Sandbox only — never live keys |
-| `PAYMENT_MODE` / `payment_mode` | `sandbox` or disabled |
-| SMTP / OAuth client secrets | Prefer staging apps or leave unset |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Staging-only bootstrap if needed |
+| `DATA_DIR` | `/data` |
+| `SEED_DEMO` | `false` |
+| `SESSION_SECRET` | New random (not production) |
+| `NEXT_PUBLIC_SITE_URL` | Staging hostname |
+| `PAYMENT_PROVIDER` | `paystack` |
+| `PAYSTACK_PUBLIC_KEY` | Test public key |
+| `PAYMENT_MODE` | `sandbox` |
+| `PAYSTACK_SECRET_KEY` / `PAYSTACK_WEBHOOK_SECRET` | **Owner must set** |
+| `BACKUP_OFFSITE_DIR` | Outside `/data` tree with `BACKUP_ALLOW_SAME_VOLUME=true` (Railway single-disk honesty) |
+| `PAYSTACK_TRANSFERS_ENABLED` | `false` |
 
-### 3. Deploy and smoke
+## Paystack URLs (register in Dashboard Test Mode)
 
-1. Deploy the same commit/branch to staging (no production deploy from this wave).
-2. Hit `/api/v1/health` and public `/en` routes on the staging hostname.
-3. Run mutation / admin E2E **only** against staging.
+- Callback: `https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/callback`
+- Webhook: `https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/webhook`
 
-### 4. Relink CLI to production when done
+## Relink CLI to production when done
 
 ```text
 railway environment link production
 railway link -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 -e production -s rustenburg-today
 ```
 
-## Status for Wave 1 register
+## Status
 
 | Item | Status |
 | --- | --- |
-| Empty staging **environment** exists | **PASS** |
-| Staging service + empty volume + vars | **BLOCKED** — owner action above |
-| Staging public URL ready for E2E | **BLOCKED** until steps 1–3 |
+| Empty staging environment | **PASS** |
+| Staging service + empty volume + vars | **PASS** |
+| Staging public URL + health | **PASS** |
+| Paystack sandbox charge | **BLOCKED** on secrets |
+| Durable different-disk offsite | **PARTIAL** (restore drill PASS; other disk unavailable) |

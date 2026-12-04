@@ -1,48 +1,75 @@
-# Wave 1 blockers (staging / backups)
+# Wave 1 blockers (staging / backups / Paystack)
 
-## Offsite backup directory — BLOCKED
+Updated: 2026-12-04 after staging deploy `e8249196-9e14-4d85-a308-7e33b6d8022e` SUCCESS.
+
+## Paystack sandbox secrets — BLOCKED
 
 | Field | Value |
 | --- | --- |
-| Check | `BACKUP_OFFSITE_DIR` environment variable |
-| Observed | **UNSET** on the machine that ran Wave 1 restore drill (2026-12-04) |
-| Local drill | **PASS** — `scripts/restore-drill.ts` succeeded; see `restore-drill-log.txt` (drill sets a temp offsite dir for the test only) |
-| Production offsite | **BLOCKED** until owner configures a durable offsite path |
+| Staging public key | **SET** — `PAYSTACK_PUBLIC_KEY=pk_test_f7b8810f8a43ab87692c48aafe67b7ba08853e48` |
+| `PAYSTACK_SECRET_KEY` | **UNSET** on staging |
+| `PAYSTACK_WEBHOOK_SECRET` | **UNSET** on staging |
+| Real sandbox charge | **BLOCKED** until owner sets both secrets on Railway staging |
+| Live payments | **Forbidden** without explicit owner approval |
+
+### Owner action (staging only)
+
+1. Paystack Dashboard → Settings → API Keys & Webhooks → copy **test** secret key + webhook signing secret (`whsec_…`).
+2. Set on Railway service `rustenburg-today-staging` / environment `staging` (never commit):
+
+```text
+PAYSTACK_SECRET_KEY=sk_test_…
+PAYSTACK_WEBHOOK_SECRET=whsec_…
+```
+
+3. Register webhook URL (events: `charge.success`, optionally `transfer.success` / `transfer.failed`):
+
+```text
+https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/webhook
+```
+
+4. Callback / return path used by initialize:
+
+```text
+https://rustenburg-today-staging-staging.up.railway.app/api/v1/payments/callback
+```
+
+5. Keep `PAYMENT_MODE=sandbox`. Do **not** set live keys.
+
+## Durable different-disk offsite — PARTIAL
+
+| Field | Value |
+| --- | --- |
+| Restore drill | **PASS** — `restore-drill-2026-12-04b.json` (`same: true`) |
+| `BACKUP_OFFSITE_DIR` | Configurable; staging/local can use `BACKUP_ALLOW_SAME_VOLUME=true` |
+| Different physical disk | **BLOCKED** on this ops host (only `C:` present) and on Railway hobby (single volume `/data`) |
+| Mitigation | Same-volume flag for ops continuity + restore drill; owner should point `BACKUP_OFFSITE_DIR` at another disk or object store when available |
 
 ### Owner action
 
-1. Choose a durable offsite directory on another disk or synced volume (not only `data/backups` on the same volume as live data).
-2. Set permanently for backup jobs, e.g. Windows scheduled task / Railway cron / ops host:
+Prefer a path on another disk / synced volume / object store mount:
 
 ```text
 BACKUP_OFFSITE_DIR=D:\rt-offsite-backups
+# omit BACKUP_ALLOW_SAME_VOLUME when on a different disk
 ```
 
-3. Re-run `npm run backup` (or `tsx scripts/backup.ts`) and confirm copies land under that path.
-4. Keep `data/backups` as the local on-box copy (already present under the repo `data/backups/`).
-
-## Staging service readiness — PARTIAL / BLOCKED for E2E
+## Paystack Transfer (payouts) — DISABLED by design
 
 | Field | Value |
 | --- | --- |
-| Empty Railway env `staging` | **Created** — id `b659510c-7cdd-4d72-8b9b-e140b06984c1` |
-| Staging **service instance** | **MISSING** — `serviceInstances.edges: []` (probe 2026-12-04; see `staging-probe-2026-12-04.json`) |
-| Staging volumes | **NONE** — `railway volume list --json` → `{ "volumes": [] }` while linked to staging |
-| Empty volume + vars + deploy | **Not done** — see `README.md` |
-| Owner | Project owner / Railway admin |
+| Code path | Implemented behind `PAYSTACK_TRANSFERS_ENABLED` (ZA `basa` recipient + `POST /transfer`) |
+| Default | **Off** — `schedulePaystackTransfer` returns **501** with capability blockers |
+| Live/auto transfer | **Not authorised** this wave |
+
+## Staging service readiness — PASS
+
+| Field | Value |
+| --- | --- |
+| Env | `staging` `b659510c-7cdd-4d72-8b9b-e140b06984c1` |
+| Service | `rustenburg-today-staging` `44a9449c-d920-46a7-bb34-ee7e09344b0a` |
+| Volume | `rustenburg-today-staging-volume` `160b4794-…` at `/data` (not production volume) |
+| Domain | `https://rustenburg-today-staging-staging.up.railway.app` |
+| Health | `GET /api/v1/health` → 200 `database:ok` |
 
 **Do not** attach `rustenburg-today-volume` (production) to staging.
-
-### Probe note (Railway CLI 5.75)
-
-`volume list` / `volume add` no longer take `-p/-e/-s`; they use the **linked** environment. Sequence:
-
-```text
-railway environment link staging
-railway volume list --json
-# after a staging service instance exists:
-railway volume add -m /data --json
-railway environment link production
-```
-
-Volume add is **blocked** until a staging service instance exists (env alone is not enough).

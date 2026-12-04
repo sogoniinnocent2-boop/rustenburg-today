@@ -138,6 +138,9 @@ export function signPaystackWebhookBody(rawBody: string | Buffer, secret: string
 }
 
 function paymentMode(): string {
+  // Railway/staging can set PAYMENT_MODE without waiting for admin desk seed.
+  const fromEnv = process.env.PAYMENT_MODE?.trim().toLowerCase();
+  if (fromEnv === "disabled" || fromEnv === "sandbox" || fromEnv === "live") return fromEnv;
   return setting("payment_mode", "disabled");
 }
 
@@ -211,16 +214,203 @@ export function markPayoutObligationPaidOffline(user: SessionUser, obligationId:
   audit(user.id, "payout.paid_offline", "payout_obligation", obligationId, { previous: row.status, notes: note });
 }
 
+function paystackTransfersEnabled(): boolean {
+  return /^(1|true|yes)$/i.test(String(process.env.PAYSTACK_TRANSFERS_ENABLED || "").trim());
+}
+
+export type PaystackTransferCapability = {
+  transfersFlagEnabled: boolean;
+  secretConfigured: boolean;
+  webhookSecretConfigured: boolean;
+  paymentMode: string;
+  /** True only when flag + secret + sandbox|live — still does not mean a transfer was sent. */
+  canAttemptTransferApi: boolean;
+  blockers: string[];
+  notes: string[];
+};
+
 /**
- * Future Paystack Transfer entry point. Honest 501 until recipient + Transfer API + webhooks exist.
- * Schema columns for provider_transfer_id / transfer_status land in migration 0036.
+ * Investigate whether this deployment could call Paystack Transfer APIs.
+ * Does not create recipients or move money.
  */
-export function schedulePaystackTransfer(_user: SessionUser, _obligationId: string): never {
+export function inspectPaystackTransferCapability(): PaystackTransferCapability {
   ensureReady();
-  throw new AppError(
-    501,
-    "Paystack Transfer is not implemented. Settle owed lines with offline EFT and mark paid_offline, or wait for Transfer + recipient KYC.",
+  const blockers: string[] = [];
+  const notes: string[] = [
+    "ZA recipients use type=basa via POST /transferrecipient; transfers use POST /transfer with source=balance.",
+    "Actual transfers stay disabled until PAYSTACK_TRANSFERS_ENABLED=true and owner authorisation.",
+  ];
+  const transfersFlagEnabled = paystackTransfersEnabled();
+  const secretConfigured = Boolean(paystackSecret());
+  const webhookSecretConfigured = Boolean(paystackWebhookSigningSecret());
+  const mode = paymentMode();
+  if (!transfersFlagEnabled) blockers.push("PAYSTACK_TRANSFERS_ENABLED is not true");
+  if (!secretConfigured) blockers.push("PAYSTACK_SECRET_KEY is unset");
+  if (mode === "disabled") blockers.push("payment_mode/PAYMENT_MODE is disabled");
+  if (mode === "live") notes.push("Live Transfer would debit the Paystack balance — require explicit owner approval before enabling.");
+  if (!webhookSecretConfigured) notes.push("PAYSTACK_WEBHOOK_SECRET unset — transfer.success / transfer.failed webhooks cannot be verified yet.");
+  return {
+    transfersFlagEnabled,
+    secretConfigured,
+    webhookSecretConfigured,
+    paymentMode: mode,
+    canAttemptTransferApi: transfersFlagEnabled && secretConfigured && mode !== "disabled",
+    blockers,
+    notes,
+  };
+}
+
+/**
+ * Paystack Transfer entry point (ZA basa). Honest 501 while PAYSTACK_TRANSFERS_ENABLED is off.
+ * When enabled: creates/reuses transfer recipient, initiates transfer, stores provider ids — never auto-enabled.
+ */
+export async function schedulePaystackTransfer(user: SessionUser, obligationId: string): Promise<{
+  obligationId: string;
+  transferCode: string;
+  transferStatus: string;
+  recipientCode: string;
+}> {
+  ensureReady();
+  if (!hasPermission(user.id, "payments.reconcile") && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(403, "You do not have permission to do that");
+  }
+  const capability = inspectPaystackTransferCapability();
+  if (!capability.canAttemptTransferApi) {
+    throw new AppError(
+      501,
+      `Paystack Transfer is not authorised (${capability.blockers.join("; ") || "blocked"}). Settle owed lines with offline EFT and mark paid_offline.`,
+    );
+  }
+  const secret = assertPaystackReady();
+  const obligation = get<{
+    id: string;
+    beneficiary_user_id: string;
+    status: string;
+    net_cents: number;
+    provider_transfer_id: string | null;
+    transfer_status: string | null;
+  }>(
+    `SELECT id, beneficiary_user_id, status, net_cents, provider_transfer_id, transfer_status
+     FROM payout_obligations WHERE id = ?`,
+    obligationId,
   );
+  if (!obligation) throw new AppError(404, "Payout obligation not found");
+  if (obligation.status === "paid_offline") throw new AppError(409, "Obligation already marked paid_offline");
+  if (obligation.status === "cancelled") throw new AppError(409, "Cancelled obligation cannot be transferred");
+  if (obligation.status === "transfer_success") {
+    return {
+      obligationId: obligation.id,
+      transferCode: obligation.provider_transfer_id || "",
+      transferStatus: "success",
+      recipientCode: "",
+    };
+  }
+  if (obligation.net_cents < 100) throw new AppError(400, "Transfer amount must be at least R1.00");
+
+  const bank = get<{
+    account_name: string;
+    bank_code: string | null;
+    account_number: string;
+    kyc_status: string;
+    provider_recipient_code: string | null;
+  }>(
+    `SELECT account_name, bank_code, account_number, COALESCE(kyc_status, 'unverified') as kyc_status, provider_recipient_code
+     FROM payout_bank_profiles WHERE user_id = ?`,
+    obligation.beneficiary_user_id,
+  );
+  if (!bank) throw new AppError(409, "Beneficiary has no payout bank profile");
+  if (!bank.bank_code?.trim()) throw new AppError(409, "Beneficiary bank_code is required for Paystack Transfer (ZA)");
+  if (bank.kyc_status !== "reviewed_offline") {
+    throw new AppError(409, "Beneficiary bank profile must be reviewed_offline before Transfer");
+  }
+
+  let recipientCode = bank.provider_recipient_code?.trim() || "";
+  if (!recipientCode) {
+    const recipientRes = await fetch("https://api.paystack.co/transferrecipient", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "basa",
+        name: bank.account_name,
+        account_number: bank.account_number,
+        bank_code: bank.bank_code.trim(),
+        currency: "ZAR",
+      }),
+    });
+    const recipientJson = (await recipientRes.json()) as {
+      status?: boolean;
+      message?: string;
+      data?: { recipient_code?: string };
+    };
+    if (!recipientRes.ok || !recipientJson.status || !recipientJson.data?.recipient_code) {
+      throw new AppError(502, recipientJson.message || "Paystack transfer recipient create failed");
+    }
+    recipientCode = recipientJson.data.recipient_code;
+    run(
+      "UPDATE payout_bank_profiles SET provider_recipient_code = ?, updated_at = ? WHERE user_id = ?",
+      recipientCode,
+      new Date().toISOString(),
+      obligation.beneficiary_user_id,
+    );
+  }
+
+  const reference = `payout_${obligation.id.replace(/[^a-z0-9]/gi, "").slice(0, 24)}_${Date.now().toString(36)}`.toLowerCase();
+  const transferRes = await fetch("https://api.paystack.co/transfer", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      source: "balance",
+      amount: obligation.net_cents,
+      recipient: recipientCode,
+      reason: `Rustenburg Today payout ${obligation.id}`,
+      reference,
+      currency: "ZAR",
+    }),
+  });
+  const transferJson = (await transferRes.json()) as {
+    status?: boolean;
+    message?: string;
+    data?: { transfer_code?: string; status?: string; id?: number };
+  };
+  if (!transferRes.ok || !transferJson.status || !transferJson.data?.transfer_code) {
+    throw new AppError(502, transferJson.message || "Paystack transfer initiate failed");
+  }
+  const stamp = new Date().toISOString();
+  const transferStatus = String(transferJson.data.status || "pending").toLowerCase();
+  const mapped =
+    transferStatus === "success" || transferStatus === "successful"
+      ? "transfer_success"
+      : transferStatus === "failed" || transferStatus === "reversed"
+        ? "transfer_failed"
+        : "transfer_pending";
+  run(
+    `UPDATE payout_obligations
+     SET status = ?, provider_transfer_id = ?, transfer_status = ?, transfer_updated_at = ?
+     WHERE id = ?`,
+    mapped,
+    transferJson.data.transfer_code,
+    transferStatus,
+    stamp,
+    obligation.id,
+  );
+  audit(user.id, "payout.transfer.scheduled", "payout_obligation", obligation.id, {
+    transfer_code: transferJson.data.transfer_code,
+    transfer_status: transferStatus,
+    recipient_code: recipientCode,
+    reference,
+  });
+  return {
+    obligationId: obligation.id,
+    transferCode: transferJson.data.transfer_code,
+    transferStatus,
+    recipientCode,
+  };
 }
 
 export function listOwedPayoutObligations(limit = 50): Array<{
@@ -299,13 +489,13 @@ export type PayoutBalanceSummary = {
   /** Eligible for offline EFT mark only — never invents Paystack Transfer readiness. */
   offlineSettlementEligible: boolean;
   offlineEligibilityReason: string;
-  transferProviderReady: false;
+  transferProviderReady: boolean;
   transferProviderReason: string;
 };
 
 /**
  * Seller/organiser payout balance + offline eligibility.
- * Transfer remains unavailable until schedulePaystackTransfer is implemented.
+ * Transfer stays off until PAYSTACK_TRANSFERS_ENABLED and credentials allow schedulePaystackTransfer.
  */
 export function payoutBalanceSummary(userId: string): PayoutBalanceSummary {
   ensureReady();
@@ -334,6 +524,11 @@ export function payoutBalanceSummary(userId: string): PayoutBalanceSummary {
     offlineSettlementEligible = true;
     offlineEligibilityReason = "Owed lines with a reviewed_offline bank profile — settle via offline EFT, then mark paid_offline.";
   }
+  const capability = inspectPaystackTransferCapability();
+  const transferProviderReady = false; // never claim ready until a successful authorised transfer path is proven
+  const transferProviderReason = capability.canAttemptTransferApi
+    ? "Transfer API flag is on — still disabled in UI until owner authorises a sandbox transfer test."
+    : `Paystack Transfer disabled (${capability.blockers.join("; ") || "blocked"}). schedulePaystackTransfer returns 501.`;
   return {
     owedCount,
     owedNetCents: Number(owed?.net ?? 0),
@@ -344,8 +539,8 @@ export function payoutBalanceSummary(userId: string): PayoutBalanceSummary {
     bankKycStatus: bank?.kyc_status ?? null,
     offlineSettlementEligible,
     offlineEligibilityReason,
-    transferProviderReady: false,
-    transferProviderReason: "Paystack Transfer is not implemented (schedulePaystackTransfer returns 501).",
+    transferProviderReady,
+    transferProviderReason,
   };
 }
 

@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 const OUT = path.resolve("evidence/wave1-staging/browser-e2e-status.json");
+const BASE_URL = String(process.env.BASE_URL || "").trim().replace(/\/$/, "");
 const PORT = String(process.env.PORT || "").trim();
 // Cold Next compiles often exceed 4s on first hits; warm local runs are ~0.5–1s.
 const TIMEOUT_MS = Number(process.env.WAVE1_JOURNEY_TIMEOUT_MS || 20000);
@@ -33,12 +34,12 @@ function writeStatus(payload) {
   console.log(JSON.stringify(payload, null, 2));
 }
 
-if (!PORT) {
+if (!BASE_URL && !PORT) {
   const skipped = {
     status: "skipped",
     checkedAt: new Date().toISOString(),
-    reason: "PORT env unset — browser E2E blocked without local server or staging URL",
-    blocker: "evidence/wave1-staging/BLOCKED.md + staging README (empty volume + vars)",
+    reason: "BASE_URL and PORT unset — browser E2E blocked without local server or staging URL",
+    blocker: "evidence/wave1-staging/BLOCKED.md + staging README",
     serviceLevelCovered: [
       "tests/journey.test.ts",
       "tests/property-viewing.test.ts",
@@ -51,7 +52,7 @@ if (!PORT) {
   process.exit(0);
 }
 
-const base = `http://127.0.0.1:${PORT}`;
+const base = BASE_URL || `http://127.0.0.1:${PORT}`;
 const results = [];
 
 for (const route of ROUTES) {

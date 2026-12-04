@@ -7,14 +7,14 @@
 
 | Feature | Status | Evidence | Remaining |
 | --- | --- | --- | --- |
-| Paystack (server + webhook mocks) | **PARTIAL** | Callback: `/api/v1/payments/callback` → return page verify. Webhook: `/api/v1/payments/webhook` (+ `/paystack` alias) raw body; `Paystack-Signature` (whsec_ ±300s) + legacy `X-Paystack-Signature`; idempotent `payment_webhook_events`. Unit: `tests/paystack.test.ts` + subscription e2e. Paths documented in `evidence/wave1-staging/paystack-endpoints.md` | Live Dashboard webhook delivery + real sandbox charge **BLOCKED** until Railway secrets + public URL |
+| Paystack (server + webhook mocks) | **PARTIAL** | Callback: `/api/v1/payments/callback` → return page verify. Webhook: `/api/v1/payments/webhook` (+ `/paystack` alias) raw body; `Paystack-Signature` (whsec_ ±300s) + legacy `X-Paystack-Signature`; idempotent `payment_webhook_events`. Unit: `tests/paystack.test.ts` + subscription e2e. Staging URL live; public test key set. Paths in `evidence/wave1-staging/paystack-endpoints.md` | Real sandbox charge + Dashboard webhook **BLOCKED** until owner sets `PAYSTACK_SECRET_KEY` + `PAYSTACK_WEBHOOK_SECRET` on staging |
 | Subscriptions / plans | **PASS** (unit + UI period_end) | `tests/subscriptions-cart-education.test.ts`; `listPlans` audiences in `tests/integration-routes.test.ts`; prod GET `/en/plans` 200 in `evidence/wave1-staging/integration-smoke.json`; plans “Your plans” + account billing show `period_end` + pay history (HTML, no PDF invoice) | Browser subscribe E2E; paid plan charge path |
-| Cart | **PASS** (unit) / **PARTIAL** (browser) | Unit: cart add → unpaid order in `subscriptions-cart-education.test.ts`. Browser: `/en/cart` **404 on production** (branch route not deployed) — smoke `PARTIAL` | Deploy wave1; browser cart checkout E2E |
+| Cart | **PASS** (unit) / **PARTIAL** (browser) | Unit: cart add → unpaid order. Staging GET `/en/cart` **307** → sign-in. Production still **404** (no prod deploy) | Authed cart checkout E2E on staging; sandbox charge |
 | Tickets QR / promo / early-bird | **PASS** (unit) | `tests/platform.test.ts` — `scanTicket`, promo `SAVE20`, early-bird `salesStart` windows; UI QR helper on tickets page | Browser scan/promo E2E; offline scanner product claim not made |
-| Education hub | **PASS** (unit) / **PARTIAL** (browser) | Unit: challenges, certificates, typing/coding games, careers in `subscriptions-cart-education.test.ts`. Browser: `/en/education` **404 on production** | Deploy wave1; content fill; browser hub E2E |
-| My Rustenburg | **PARTIAL** | Route + auth gate in codebase; local unauth GET **307** → sign-in (`browser-e2e-status.json`); production GET `/en/my` **404** (not deployed) | Staging deploy; authed hub browser proof |
+| Education hub | **PASS** (unit + staging smoke) | Unit suite + staging GET `/en/education` **200** | Content fill; authed hub browser E2E |
+| My Rustenburg | **PARTIAL** | Staging unauth GET `/en/my` **307** → sign-in; production still **404** | Authed hub browser proof on staging |
 | Finance (admin snapshot) | **PASS** (unit) | `tests/finance-checkout.test.ts`; admin gate asserted in `tests/integration-routes.test.ts` | Staging/admin UI E2E (needs staging service) |
-| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Obligations linked seller/organiser↔order/ticket↔verified payment; `payoutBalanceSummary` + `reconcilePayoutObligation` + audit list; bank profile **0034/0035**; Transfer columns **0036** + `schedulePaystackTransfer` **501**; admin desk shows reconcile + eligibility | No Paystack Transfer / automatic bank payout — see settlement note below |
+| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Obligations + reconcile + bank profile **0034/0035**; Transfer columns **0036** + recipient code **0037**; `inspectPaystackTransferCapability`; gated ZA `basa` Transfer workflow behind `PAYSTACK_TRANSFERS_ENABLED` (default off → **501**) | Owner must authorise Transfer flag + secrets before any real payout API call |
 | Family slots (SafeTrack) | **PASS** (unit + UI) | Cap from `family_slots` entitlement; invite enforcement in `commercial.test.ts`; `householdSlotUsage` + SafeTrack Household panel shows used/remaining + plans CTA | Live browser household invite E2E on staging |
 | Tourism / health empty CTAs | **PASS** (UI) | Empty section states CTA to `/{section}/new` with explicit labels (Add a tourism place / Add a health provider) | Content fill when operators publish listings |
 | Ticket refund offline | **PASS** (unit qty=1 + multi-seat) / **PARTIAL** (provider) | `refund_requested` → admin `processTicketRefundOffline` → `requestRefund` + `markRefundProcessed` (`processed_offline`); multi-seat sets payment `partially_refunded` until last seat flips `refunded` (`tests/refund-payout-reconcile.test.ts`); finance desk UI | No Paystack refund API — bank/provider refund stays offline |
@@ -24,10 +24,10 @@
 | Event approval (organiser → admin) | **PASS** (unit) | `tests/admin-publish-workflow.test.ts` — organiser `createEvent` → `pending` (absent from `listEvents`) → admin `publishEvent` → `published` + public list. Staging path also in `tests/admin-workflow-staging.test.ts` | Browser E2E on staging |
 | Community volunteer opportunities | **PASS** (UI link) | Community nav + support section link to `/jobs?kind=volunteer` (filter already on jobs page; no fake listings) | Content fill when organisers publish volunteer jobs |
 | Reading club / study circle desks | **PASS** (empty CTA) | Desk kinds `reading` + `circle` exist; empty states now CTA to `#desk-add` / sign-in only — no invented content | Hosts publish real desk rows |
-| Staging (Railway) | **PARTIAL** | Empty env `b659510c-…` exists. Probe `evidence/wave1-staging/staging-probe-2026-12-04.json`: **no** staging service instance, **no** volumes (`volume list` → `[]`). CLI 5.75 uses linked env for volumes; relinked to **production** after probe | Owner: create staging service instance (no prod volume), then `volume add -m /data`, set vars, deploy wave1 — see README / `BLOCKED.md` |
+| Staging (Railway) | **PASS** | Service `rustenburg-today-staging` + empty volume `/data` + sandbox vars + domain; deploy `e8249196-…` SUCCESS; health 200 — `evidence/wave1-staging/staging-bootstrap-2026-12-04.json` | Paystack secrets still owner-only; no production deploy |
 | Admin package counts | **PASS** (unit) | `financeSnapshot.subscriptionsByPlan` + finance Package management UI list active/unpaid/preview counts by plan | Staging admin UI E2E |
-| Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
-| Browser E2E | **PARTIAL** (local unauth) / **SKIPPED** (staging auth) | Local warm `PORT=3017` journey: health/home/sign-in/plans/property **200**; `/en/my` + `/en/cart` **307** to sign-in — `evidence/wave1-staging/browser-e2e-status.json` status `partial`, `hardFails: []`. Default journey timeout now **20s** (cold Next first-compile). Service journey: `tests/browser-journey-local.test.ts`. Prod smoke still PARTIAL for undeployed wave1 routes | Authenticated browser E2E blocked until staging service+volume+URL; unit pass ≠ browser PASS |
+| Backups | **PASS** (restore drill) / **PARTIAL** (durable disk) | Restore drill `same:true` (`restore-drill-2026-12-04b.json`); `BACKUP_OFFSITE_DIR` + optional `BACKUP_ALLOW_SAME_VOLUME` | Different physical disk / object store still owner when available |
+| Browser E2E | **PARTIAL** (staging unauth) | Staging URL smoke + `BASE_URL` journey support; unauth my/cart **307**; health/education/plans **200** | Authenticated browser E2E + sandbox checkout after secrets |
 | Property viewing / agent enquiry | **PASS** (unit) | `tests/property-viewing.test.ts` — slug page form wiring (`propertyVisitAction`, Request a viewing); published listing → `requestViewing` `requested`; stay request path | Browser viewing E2E on staging |
 | Advertising create → unpaid → Paystack CTA | **PASS** (unit) | `tests/campaign-unpaid.test.ts` — `createCampaign` → `payment_status=unpaid` + `listAdvertiserCampaigns`; account tab wires `PaystackPayForm` `referenceType=campaign` | Live/sandbox charge not proven this wave |
 | OAuth | **PASS** (unit honesty) / **BLOCKED** (live) | `tests/oauth.test.ts` — providers stay closed without credentials | Configure Google/Facebook/Apple apps; live link proof |
@@ -38,33 +38,30 @@
 
 | Check | Result |
 | --- | --- |
-| Railway `staging` env create (no prod volume duplicate) | Created; next steps documented |
-| Restore drill | PASS (`same: true`, ~0.07s) |
-| `BACKUP_OFFSITE_DIR` | UNSET → BLOCKED for offsite |
-| Integration routes test (`ensureReady`) | PASS (3/3) |
-| Browser/public smoke | PARTIAL (health/home/plans OK; education/my/cart not on production) |
-| Auth journey (`wave1-auth-journey.mjs` / `browser-e2e-status.json`) | PARTIAL on local warm PORT (unauth GETs); SKIPPED without PORT; staging auth still blocked |
+| Railway staging service + empty volume + deploy | PASS (`e8249196-…` SUCCESS) |
+| Staging health + education/plans | PASS (200) |
+| Staging my/cart auth gate | PASS (307 → sign-in) |
+| Restore drill | PASS (`same: true`) |
+| `BACKUP_OFFSITE_DIR` | Configured with same-volume honesty where no second disk |
+| Integration routes test (`ensureReady`) | PASS |
+| Real Paystack sandbox charge | BLOCKED (secrets) |
 | Property viewing request | PASS (unit + slug form inventory) |
 | Campaign unpaid + Paystack CTA wiring | PASS (unit) |
 
-## Payout settlement note (honest) — remains for REAL Paystack Transfer
+## Payout settlement note (honest)
 
-Obligation rows and `paid_offline` are **not** provider payouts. Still required before claiming automatic bank settlement:
+Obligation rows and `paid_offline` are **not** provider payouts. Transfer workflow code exists for ZA `basa` recipients but stays **off**:
 
-1. **Paystack Transfer (or similar)** — create recipient (bank / subaccount), initiate transfer for owed nets, persist provider transfer id + webhook status.  
-2. **Beneficiary bank details** — **partially done:** `payout_bank_profiles` (**0034**) + offline review flag **0035** (`unverified` / `reviewed_offline`; seller edits reset). Still missing: Paystack recipient id, provider KYC, and refusal to Transfer without verified profile.  
-3. **Status model** — **partially reserved:** migration **0036** adds `provider_transfer_id` / `transfer_status` / `transfer_updated_at`; `schedulePaystackTransfer` returns **501** (honest). UI labels recognize `transfer_*`. Runtime still only writes `owed` / `paid_offline` / `cancelled`.  
-4. **Idempotency & reconciliation** — one transfer per obligation (or batched settlement run), admin retry, financeSnapshot totals for in-flight transfers.  
-5. **Ops cutover** — live `payment_mode`, Paystack Transfer enablement on the merchant, balance funding, then deliberate move off offline EFT + `markPayoutObligationPaidOffline`.
-
-Until those land, UI and admin copy must keep saying bank transfer is **offline**.
+1. Set `PAYSTACK_TRANSFERS_ENABLED=true` only after owner authorises a sandbox transfer test.  
+2. Requires `PAYSTACK_SECRET_KEY`, reviewed_offline bank profile with `bank_code`, migration **0037** `provider_recipient_code`.  
+3. Default path: `schedulePaystackTransfer` → **501** via `inspectPaystackTransferCapability` blockers.  
+4. Offline EFT + `markPayoutObligationPaidOffline` remains the supported settlement path.
 
 ## Blocker list (owner)
 
-1. **Staging usable deploy** — create staging **service instance** first (env alone is empty), then attach **new empty** volume + staging-only secrets; never bind `rustenburg-today-volume`.
-2. **`BACKUP_OFFSITE_DIR`** — configure durable offsite path and verify scheduled backup lands there.
-3. **Live / sandbox payments** — explicit Paystack enablement (not done this wave).
-4. **OAuth apps** — credentials + live link proof.
-5. **Authenticated browser E2E** — blocked on staging readiness; unit pass is not a substitute.
-6. **Production deploy of wave1 routes** — `/en/education`, `/en/my`, `/en/cart` still 404 on live site (no production deploy from this wave).
-7. **Automatic payouts** — ledger stubs only; Transfer API not implemented.
+1. **Paystack staging secrets** — set `PAYSTACK_SECRET_KEY` + `PAYSTACK_WEBHOOK_SECRET`; register staging webhook/callback URLs.
+2. **Durable different-disk offsite** — point `BACKUP_OFFSITE_DIR` at another disk/object store when available.
+3. **OAuth apps** — credentials + live link proof.
+4. **Authenticated browser E2E + sandbox checkout** — after secrets.
+5. **Production deploy of wave1** — not this wave (no prod deploy until release verification).
+6. **Automatic payouts** — keep `PAYSTACK_TRANSFERS_ENABLED=false` until authorised.
