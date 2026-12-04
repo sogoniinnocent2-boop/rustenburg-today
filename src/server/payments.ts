@@ -499,6 +499,29 @@ export function listPayments(): Array<Record<string, unknown>> {
   return all("SELECT id, reference_type, reference_id, provider, amount_cents, status, verified_at, created_at FROM payments ORDER BY created_at DESC LIMIT 100");
 }
 
+/** Invoice / payment history for one account from the payments table only. */
+export function listUserPayments(userId: string): Array<{
+  id: string;
+  reference_type: string;
+  reference_id: string;
+  provider: string;
+  amount_cents: number;
+  currency: string;
+  status: string;
+  verified_at: string | null;
+  created_at: string;
+}> {
+  ensureReady();
+  return all(
+    `SELECT id, reference_type, reference_id, provider, amount_cents, currency, status, verified_at, created_at
+     FROM payments
+     WHERE user_id = ?
+     ORDER BY created_at DESC
+     LIMIT 100`,
+    userId,
+  );
+}
+
 export function paymentProviderStatus(): { provider: string; enabled: boolean; reason: string } {
   ensureReady();
   const provider = process.env.PAYMENT_PROVIDER || "none";

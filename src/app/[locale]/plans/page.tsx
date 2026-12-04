@@ -6,6 +6,7 @@ import { planAction } from "@/server/actions";
 import { activePlan, listPlans, resolveSubscriptionAmount, revenueLines, type PlanAudience } from "@/server/commercial";
 import { all } from "@/server/db";
 import { hasPermission } from "@/server/permissions";
+import { listUserPayments } from "@/server/payments";
 import { currentUser } from "@/server/session";
 import { logPageView, setting } from "@/server/store";
 
@@ -38,6 +39,7 @@ export default async function PlansPage({
     : [];
   const admin = user ? hasPermission(user.id, "admin.access") : false;
   const revenue = admin ? revenueLines() : [];
+  const paymentHistory = user ? listUserPayments(user.id).slice(0, 8) : [];
   const paymentMode = setting("payment_mode", "disabled");
   const paymentCopy =
     paymentMode === "disabled"
@@ -137,6 +139,24 @@ export default async function PlansPage({
             <input type="hidden" name="intent" value="cancel" />
             <button className={button}>Cancel current plan</button>
           </form>
+          <div className="space-y-2">
+            <h3 className="font-semibold">Payment history</h3>
+            <p className="text-sm text-muted">
+              Records from the payments table only.{" "}
+              <Link className="font-semibold" href={localePath(locale, "/account/billing")}>
+                Full billing
+              </Link>
+            </p>
+            {paymentHistory.length ? (
+              paymentHistory.map((row) => (
+                <p key={row.id} className="text-sm">
+                  {row.reference_type} · {row.status} · <Money cents={row.amount_cents} />
+                </p>
+              ))
+            ) : (
+              <p className="text-sm">No payment records yet.</p>
+            )}
+          </div>
           {current && (current.rank >= 2 || (current.entitlements_json || "").includes("feature_deal")) ? (
             <form action={planAction} className="flex flex-wrap gap-2">
               <HiddenLocale locale={locale} />

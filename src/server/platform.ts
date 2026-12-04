@@ -391,6 +391,139 @@ export function listMyUnpaidTicketOrders(userId: string): Array<Record<string, u
   );
 }
 
+export type OrganiserTicketTypeReport = {
+  ticketId: string;
+  ticketType: string;
+  priceCents: number;
+  capacity: number;
+  soldPaid: number;
+  checkedIn: number;
+  refundRequested: number;
+  unpaidHolds: number;
+  grossPaidCents: number;
+};
+
+export type OrganiserEventReport = {
+  eventId: string;
+  title: string;
+  ticketTypes: OrganiserTicketTypeReport[];
+  soldPaid: number;
+  checkedIn: number;
+  refundRequested: number;
+  unpaidHolds: number;
+  grossPaidCents: number;
+};
+
+/** Attendance and sales for one event — organiser_id (or administrator) only. */
+export function organiserEventReport(user: SessionUser, eventId: string): OrganiserEventReport {
+  ensureReady();
+  assertActive(user);
+  const event = get<{ id: string; title: string; organiser_id: string }>(
+    "SELECT id, title, organiser_id FROM events WHERE id = ? AND deleted_at IS NULL",
+    eventId,
+  );
+  if (!event) throw new AppError(404, "Event not found");
+  if (event.organiser_id !== user.id && !user.roles.includes("administrator")) {
+    throw new AppError(403, "Only the organiser can view this report");
+  }
+
+  const ticketTypes = all<{
+    ticketId: string;
+    ticketType: string;
+    priceCents: number;
+    capacity: number;
+    soldPaid: number;
+    checkedIn: number;
+    refundRequested: number;
+    unpaidHolds: number;
+    grossPaidCents: number;
+  }>(
+    `SELECT t.id as ticketId,
+            t.ticket_type as ticketType,
+            t.price_cents as priceCents,
+            t.capacity as capacity,
+            COALESCE((
+              SELECT SUM(o.quantity) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status IN ('paid', 'complimentary', 'free')
+            ), 0) as soldPaid,
+            COALESCE((
+              SELECT COUNT(*) FROM issued_tickets i
+              JOIN ticket_orders o ON o.id = i.order_id
+              WHERE o.ticket_id = t.id AND i.status = 'checked_in'
+            ), 0) as checkedIn,
+            COALESCE((
+              SELECT COUNT(*) FROM issued_tickets i
+              JOIN ticket_orders o ON o.id = i.order_id
+              WHERE o.ticket_id = t.id AND i.status = 'refund_requested'
+            ), 0) as refundRequested,
+            COALESCE((
+              SELECT SUM(o.quantity) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status = 'unpaid'
+            ), 0) as unpaidHolds,
+            COALESCE((
+              SELECT SUM(o.amount_cents) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status = 'paid'
+            ), 0) as grossPaidCents
+     FROM event_tickets t
+     WHERE t.event_id = ?
+     ORDER BY t.ticket_type`,
+    eventId,
+  );
+
+  const totals = ticketTypes.reduce(
+    (acc, row) => ({
+      soldPaid: acc.soldPaid + Number(row.soldPaid),
+      checkedIn: acc.checkedIn + Number(row.checkedIn),
+      refundRequested: acc.refundRequested + Number(row.refundRequested),
+      unpaidHolds: acc.unpaidHolds + Number(row.unpaidHolds),
+      grossPaidCents: acc.grossPaidCents + Number(row.grossPaidCents),
+    }),
+    { soldPaid: 0, checkedIn: 0, refundRequested: 0, unpaidHolds: 0, grossPaidCents: 0 },
+  );
+
+  return {
+    eventId: event.id,
+    title: event.title,
+    ticketTypes: ticketTypes.map((row) => ({
+      ticketId: row.ticketId,
+      ticketType: row.ticketType,
+      priceCents: Number(row.priceCents),
+      capacity: Number(row.capacity),
+      soldPaid: Number(row.soldPaid),
+      checkedIn: Number(row.checkedIn),
+      refundRequested: Number(row.refundRequested),
+      unpaidHolds: Number(row.unpaidHolds),
+      grossPaidCents: Number(row.grossPaidCents),
+    })),
+    ...totals,
+  };
+}
+
+export function createJobAlert(user: SessionUser, query: string): string {
+  ensureReady();
+  assertActive(user);
+  const keywords = query.trim().slice(0, 120);
+  if (keywords.length < 2) throw new AppError(400, "Enter a search phrase for job alerts");
+  const id = newId();
+  run(
+    "INSERT INTO job_alerts (id, user_id, keywords, location_id, enabled, created_at) VALUES (?, ?, ?, NULL, 1, ?)",
+    id,
+    user.id,
+    keywords,
+    new Date().toISOString(),
+  );
+  audit(user.id, "job.alert.create", "job_alert", id, { query: keywords });
+  return id;
+}
+
+export function listJobAlerts(userId: string): Array<{ id: string; query: string; createdAt: string; enabled: number }> {
+  ensureReady();
+  return all<{ id: string; query: string; createdAt: string; enabled: number }>(
+    "SELECT id, keywords as query, created_at as createdAt, enabled FROM job_alerts WHERE user_id = ? ORDER BY created_at DESC",
+    userId,
+  );
+}
+
 const HOLD_MS = 15 * 60 * 1000;
 
 export function quoteTicket(ticketId: string, quantity: number): { unitCents: number; quantity: number; subtotalCents: number; feeCents: number; totalCents: number } {

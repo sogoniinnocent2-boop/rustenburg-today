@@ -15,10 +15,11 @@ import { departmentWires } from "@/server/multisource";
 import { NewsroomHome } from "@/components/newsroom";
 import { newsNavCategories } from "@/lib/editorial-categories";
 import { RadioMini } from "@/components/radio-mini";
-import { deskAction, groupAction, postAction } from "@/server/actions";
+import { deskAction, groupAction, jobAlertAction, postAction } from "@/server/actions";
 import { askCity, buildBriefing } from "@/server/engage";
 import { aiStatus } from "@/server/ai";
 import { paymentProviderStatus } from "@/server/payments";
+import { listJobAlerts } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { MapView } from "@/components/map-view";
 
@@ -268,7 +269,39 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
       </div>
     );
   }
-  if (section === "jobs") return <div className="space-y-4"><p className="glass-card p-4 text-sm">Do not pay an employment application fee through this platform. An employer identity check is not proof that every vacancy from that employer is genuine. Report a listing that asks for money, banking details or an off-platform payment.</p><p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs")}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs?soon=1")}>Closing within 14 days</Link>}</p>{grid(locale, listJobs(soon ? { withinDays: 14 } : {}), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}</div>;
+  if (section === "jobs") {
+    const alerts = userId ? listJobAlerts(userId) : [];
+    return (
+      <div className="space-y-4">
+        <p className="glass-card p-4 text-sm">Do not pay an employment application fee through this platform. An employer identity check is not proof that every vacancy from that employer is genuine. Report a listing that asks for money, banking details or an off-platform payment.</p>
+        <p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs")}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs?soon=1")}>Closing within 14 days</Link>}</p>
+        {userId ? (
+          <section className="glass-card space-y-3 p-4">
+            <h2 className="font-serif text-xl">Job alerts</h2>
+            <p className="text-sm text-muted">Save keywords to watch. Matching delivery is separate from this form.</p>
+            <form action={jobAlertAction} className="flex flex-wrap gap-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="return" value="/jobs" />
+              <input name="query" required placeholder="Keywords, such as mining" className={control} />
+              <button className={button}>Save alert</button>
+            </form>
+            {alerts.length ? (
+              <ul className="space-y-1 text-sm">
+                {alerts.map((alert) => (
+                  <li key={alert.id}>{alert.query} · {alert.createdAt.slice(0, 10)}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No alerts saved yet.</p>
+            )}
+          </section>
+        ) : (
+          <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/jobs")}>Sign in</Link> to save a job alert.</p>
+        )}
+        {grid(locale, listJobs(soon ? { withinDays: 14 } : {}), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}
+      </div>
+    );
+  }
   if (section === "learn") return grid(locale, listCourses(), (item) => ({ href: `/learn/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: Number(item.price_cents) ? formatRand(item.price_cents) : t(locale, "free") }));
   if (section === "events") return grid(locale, listEvents(), (item) => ({ href: `/events/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: String(item.start_at).slice(0, 16) }));
   if (section === "business") return grid(locale, listBusinesses(category), (item) => ({ href: `/business/${item.slug}`, title: String(item.name), excerpt: String(item.description), meta: item.verification_status === "verified" ? "Verified" : t(locale, "unverified") }));

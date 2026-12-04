@@ -21,7 +21,7 @@ import { useTestDatabase } from "../src/server/init";
 import { deliverOutbox } from "../src/server/mail";
 import { addEpisode, createPodcast, createTalentContest, createVideo, enterTalentContest, moderateVideo, submitMusic, upsertTalent } from "../src/server/media";
 import { applyPaymentWebhook } from "../src/server/payments";
-import { addOrganisationStaff, addTicketType, createGroup, createOrganisation, createPromoCode, createTicketOrder, issueComplimentary, joinGroup, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
+import { addOrganisationStaff, addTicketType, createGroup, createJobAlert, createOrganisation, createPromoCode, createTicketOrder, issueComplimentary, joinGroup, listJobAlerts, organiserEventReport, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
 import { addNewsSource, classifyHttp, confirmVacancy, homeEdition, parseFeed, radioState, reviewNewsItem, saveRadioLicence, scheduleTopFive, setSourceStatus, setStationAir, storeFeedItems, topFive, verifyEmployerIdentity } from "../src/server/citydesk";
 import { approvedHero, decideAsset, placeAsset, registerAsset } from "../src/server/media-library";
 import { saveUploadBytes } from "../src/server/uploads";
@@ -428,6 +428,19 @@ test("roles, geography, tickets, groups and property requests", () => {
   createPromoCode(seller, promoEvent.id, { code: "ONCE", percentOff: 10, maxUses: 1 });
   assert.equal(createTicketOrder(resident, promoTicket, 1, "ONCE").amountCents, 9000);
   assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "ONCE"), /use limit|no longer available/i);
+
+  const report = organiserEventReport(seller, event.id);
+  assert.equal(report.eventId, event.id);
+  assert.ok(report.soldPaid >= 2);
+  assert.ok(report.checkedIn >= 2);
+  assert.ok(report.grossPaidCents >= 15000);
+  assert.ok(report.ticketTypes.some((row) => row.ticketType === "General" && row.soldPaid >= 1 && row.checkedIn >= 1));
+  assert.throws(() => organiserEventReport(buyer, event.id), /organiser/i);
+
+  const alertId = createJobAlert(resident, "mining safety");
+  assert.ok(alertId);
+  assert.equal(listJobAlerts(resident.id).some((row) => row.query === "mining safety"), true);
+  assert.throws(() => createJobAlert(resident, "x"), /search phrase|keywords/i);
 
   const groupId = createGroup(resident, { name: "Test neighbours", description: "A test group for the automated suite." });
   joinGroup(buyer, groupId);

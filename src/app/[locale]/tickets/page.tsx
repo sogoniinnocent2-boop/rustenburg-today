@@ -3,7 +3,7 @@ import { localePath, t } from "@/lib/i18n";
 import { Empty, HiddenLocale, Money, Notice, PageIntro, When, button, control } from "@/components/chrome";
 import { PaystackPayForm } from "@/components/paystack-pay";
 import { publishedTickets } from "@/server/discover";
-import { listMyTickets, listMyUnpaidTicketOrders } from "@/server/platform";
+import { listMyTickets, listMyUnpaidTicketOrders, organiserEventReport } from "@/server/platform";
 import { ticketOrderAction, ticketPromoAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
 import { currentUser } from "@/server/session";
 import { hasPermission } from "@/server/permissions";
@@ -20,20 +20,7 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
   const canManage = user ? hasPermission(user.id, "tickets.manage") : false;
   const payments = setting("payment_mode", "disabled");
   const owned = canManage && user ? all<{ id: string; title: string }>("SELECT id, title FROM events WHERE organiser_id = ? AND deleted_at IS NULL ORDER BY start_at DESC", user.id) : [];
-  const salesSummary =
-    canManage && user
-      ? all<{ title: string; paid_orders: number; checked_in: number }>(
-          `SELECT e.title,
-                  COALESCE(SUM(CASE WHEN o.payment_status IN ('paid', 'complimentary') THEN 1 ELSE 0 END), 0) as paid_orders,
-                  COALESCE((SELECT COUNT(*) FROM issued_tickets i JOIN ticket_orders xo ON xo.id = i.order_id WHERE xo.event_id = e.id AND i.status = 'checked_in'), 0) as checked_in
-           FROM events e
-           LEFT JOIN ticket_orders o ON o.event_id = e.id
-           WHERE e.organiser_id = ? AND e.deleted_at IS NULL
-           GROUP BY e.id
-           ORDER BY e.start_at DESC`,
-          user.id,
-        )
-      : [];
+  const organiserReports = canManage && user ? owned.map((event) => organiserEventReport(user, event.id)) : [];
   const rows = publishedTickets();
   const events = new Map<string, { title: string; slug: string; venue: string; start: string; ticketUrl: string; tickets: Array<Record<string, unknown>> }>();
   for (const row of rows) {
@@ -141,11 +128,27 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
       {canManage && owned.length ? (
         <section className="glass-card mt-6 space-y-3 p-4">
           <h2 className="font-serif text-2xl">Organiser</h2>
-          {salesSummary.length ? (
-            <div className="space-y-1 text-sm">
-              <p className="font-semibold">Sales summary</p>
-              {salesSummary.map((row) => (
-                <p key={row.title}>{row.title}: {Number(row.paid_orders)} paid orders · {Number(row.checked_in)} checked in</p>
+          {organiserReports.length ? (
+            <div className="space-y-4 text-sm">
+              <p className="font-semibold">Sales and attendance</p>
+              {organiserReports.map((report) => (
+                <div key={report.eventId} className="space-y-2 rounded-2xl bg-white/60 p-3">
+                  <p className="font-semibold">{report.title}</p>
+                  <p>
+                    Sold/paid {report.soldPaid} · Checked in {report.checkedIn} · Refund requested {report.refundRequested} · Unpaid holds {report.unpaidHolds} · Gross paid <Money cents={report.grossPaidCents} />
+                  </p>
+                  {report.ticketTypes.length ? (
+                    <ul className="space-y-1">
+                      {report.ticketTypes.map((row) => (
+                        <li key={row.ticketId}>
+                          {row.ticketType}: sold/paid {row.soldPaid} · checked in {row.checkedIn} · refund requested {row.refundRequested} · unpaid holds {row.unpaidHolds} · gross <Money cents={row.grossPaidCents} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted">No ticket types listed yet.</p>
+                  )}
+                </div>
               ))}
             </div>
           ) : null}

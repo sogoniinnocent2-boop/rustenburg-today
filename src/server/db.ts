@@ -109,6 +109,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyPlatformCompletion(db);
   applyEducationBookings(db);
   applyPromoAndSubscriptionInterval(db);
+  applyJobAlerts(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -342,6 +343,26 @@ function applyPromoAndSubscriptionInterval(db: DatabaseSync): void {
   `);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0025_promo_annual_billing", new Date().toISOString());
+}
+
+/** Job alerts for vacancy keyword watches. Additive only; no-op when schema already created the table. */
+function applyJobAlerts(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0026_job_alerts")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS job_alerts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      keywords TEXT NOT NULL,
+      location_id TEXT REFERENCES locations(id),
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_job_alerts_user ON job_alerts(user_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0026_job_alerts", new Date().toISOString());
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
-import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
+import { Field, HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
 import { PaystackPayForm } from "@/components/paystack-pay";
-import { deleteAction, deskAction, exportAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction } from "@/server/actions";
+import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction } from "@/server/actions";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
 import { listOAuthProviders } from "@/server/oauth";
@@ -17,8 +17,10 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
+import { listUserPayments } from "@/server/payments";
+import { listJobAlerts } from "@/server/platform";
 
-const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "events", "courses", "rewards", "advertisements"];
+const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
 
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ locale: string; tab?: string[] }>; searchParams: Promise<{ error?: string; notice?: string; conversation?: string }> }) {
   const { locale, tab } = await params;
@@ -30,7 +32,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   return (
     <div className="account-shell">
       <nav className="glass-card space-y-3 p-3 text-sm" aria-label="Account">
-        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "events", "courses", "rewards", "advertisements"]]] as const).map(([label, items]) => (
+        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "billing", "events", "courses", "rewards", "advertisements", "alerts"]]] as const).map(([label, items]) => (
           <div key={label}>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{label}</p>
             {items.map((item) => <Link key={item} className={item === active ? "nav-link font-bold text-emerald" : "nav-link"} href={localePath(locale, `/account/${item === "overview" ? "" : item}`)} aria-current={item === active ? "page" : undefined}>{item}</Link>)}
@@ -68,6 +70,8 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {active === "listings" ? <List sql="SELECT id, title, listing_status as status FROM products WHERE seller_id = ?" userId={user.id} /> : null}
         {active === "applications" ? <Applications locale={locale} userId={user.id} /> : null}
         {active === "orders" ? <Orders locale={locale} userId={user.id} /> : null}
+        {active === "billing" ? <Billing locale={locale} userId={user.id} /> : null}
+        {active === "alerts" ? <JobAlerts locale={locale} userId={user.id} /> : null}
         {active === "events" ? <List sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
         {active === "courses" ? <List sql="SELECT course_id as id, enrolment_status as title, enrolment_status as status FROM course_enrolments WHERE user_id = ?" userId={user.id} /> : null}
         {active === "rewards" ? <Rewards locale={locale} userId={user.id} /> : null}
@@ -336,8 +340,73 @@ function Orders({ locale, userId }: { locale: string; userId: string }) {
             <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
           </div>
         ) : null}
+        {row.side === "seller" && row.payment_status === "paid" ? (
+          <form action={orderAction} className="flex flex-wrap items-center gap-2">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="fulfil" />
+            <input type="hidden" name="id" value={row.id} />
+            <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
+              <option value="collection_ready">Collection ready</option>
+              <option value="shipped">Shipped</option>
+              <option value="completed">Completed</option>
+            </select>
+            <button className={button}>Update fulfilment</button>
+          </form>
+        ) : null}
       </li>
     ))}</ul>
+  );
+}
+
+function Billing({ locale, userId }: { locale: string; userId: string }) {
+  const rows = listUserPayments(userId);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Payment history from verified and pending records on your account. This page cannot invent or mark payments.</p>
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/plans")}>Open plans</Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/my")}>My Rustenburg</Link>
+      </p>
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              {row.reference_type} · {row.status} · <Money cents={row.amount_cents} /> · {row.provider}
+              <span className="block text-muted">{row.created_at.slice(0, 19).replace("T", " ")}{row.verified_at ? ` · verified ${row.verified_at.slice(0, 19).replace("T", " ")}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No payment records on this account yet.</p>
+      )}
+    </div>
+  );
+}
+
+function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
+  const alerts = listJobAlerts(userId);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Save a keyword watch for vacancies. Alerts list here; matching delivery stays separate from this form.</p>
+      <form action={jobAlertAction} className="flex flex-wrap gap-2">
+        <HiddenLocale locale={locale} />
+        <input type="hidden" name="return" value="/account/alerts" />
+        <input name="query" required placeholder="Keywords, such as mining" className={control} />
+        <button className={button}>Save job alert</button>
+      </form>
+      {alerts.length ? (
+        <ul className="space-y-2">
+          {alerts.map((alert) => (
+            <li key={alert.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              {alert.query} · {alert.enabled ? "on" : "off"} · {alert.createdAt.slice(0, 10)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No job alerts yet.</p>
+      )}
+    </div>
   );
 }
 

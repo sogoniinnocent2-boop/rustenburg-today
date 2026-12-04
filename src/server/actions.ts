@@ -24,7 +24,7 @@ import {
 import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff, revokeDepartment, requireAssigned } from "./departments";
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
-import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, verifyBusiness, verifyCampaignPayment, moderateProduct } from "./commerce";
+import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled } from "./finance";
 import { initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "./payments";
 import { attemptChallenge, decideTutorBooking, gradeMathBattle, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, updateSchoolAnnouncement } from "./education";
@@ -37,7 +37,7 @@ import { AppError } from "./errors";
 import { currentUser, writePreference, writeSession } from "./session";
 import { cookies } from "next/headers";
 import { beginOAuthLink, completeOAuthProfile, unlinkOAuthProvider, type OAuthProvider } from "./oauth";
-import { addOrganisationStaff, createGroup, createOrganisation, createPromoCode, createTicketOrder, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, scanTicket, addTicketType, issueComplimentary } from "./platform";
+import { addOrganisationStaff, createGroup, createOrganisation, createJobAlert, createPromoCode, createTicketOrder, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, scanTicket, addTicketType, issueComplimentary } from "./platform";
 import { clearSearchHistory, saveSearch } from "./search";
 import { addNewsSource, confirmVacancy, fileComplaint, leaveRadioMessage, recordWeather, reviewNewsItem, saveRadioLicence, scheduleTopFive, setBlock, setSourceStatus, setStationAir, verifyEmployerIdentity, pullSource, reportVacancy } from "./citydesk";
 import { setSourceDepartments } from "./multisource";
@@ -698,14 +698,33 @@ export async function orderAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    if (text(form, "intent") === "cancel") {
+    const intent = text(form, "intent");
+    if (intent === "cancel") {
       cancelUnpaidOrder(user, text(form, "id"));
       redirect(`/${locale}/account/orders?notice=cancelled`);
+    }
+    if (intent === "fulfil") {
+      const status = text(form, "status") as SellerFulfilmentStatus;
+      updateSellerFulfilmentStatus(user, text(form, "id"), status);
+      redirect(`/${locale}/account/orders?notice=updated`);
     }
     const order = createOrder(user, text(form, "id"), Number(text(form, "quantity") || 1), text(form, "fulfilment") === "delivery" ? "delivery" : "collection", text(form, "notes"));
     redirect(`/${locale}/account/orders?notice=unpaid&order=${order.id}`);
   } catch (error) {
     fail(locale, `/marketplace/${text(form, "slug")}`, error);
+  }
+}
+
+export async function jobAlertAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const back = text(form, "return") || "/jobs";
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    createJobAlert(user, text(form, "query") || text(form, "keywords"));
+    redirect(`/${locale}${back.includes("?") ? back : `${back}?notice=saved`}`);
+  } catch (error) {
+    fail(locale, back.startsWith("/") ? back.split("?")[0] : "/jobs", error);
   }
 }
 

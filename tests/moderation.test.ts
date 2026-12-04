@@ -4,11 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, verifyEmail, type SessionUser } from "../src/server/auth";
-import { cancelUnpaidOrder, createOrder, createProduct, getProduct, moderateProduct } from "../src/server/commerce";
+import { cancelUnpaidOrder, createOrder, createProduct, getProduct, moderateProduct, updateSellerFulfilmentStatus } from "../src/server/commerce";
 import { get, run } from "../src/server/db";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole, hasPermission } from "../src/server/permissions";
+import { applyPaymentWebhook } from "../src/server/payments";
 import { readUpload, saveUploadBytes } from "../src/server/uploads";
+import { createHmac } from "node:crypto";
 
 let admin: SessionUser;
 let seller: SessionUser;
@@ -94,6 +96,36 @@ test("an order stays unpaid and can be cancelled once by the buyer or the seller
   const second = createOrder(buyer, product.id, 1, "collection");
   cancelUnpaidOrder(seller, second.id);
   assert.equal(get<{ order_status: string; payment_status: string }>("SELECT order_status, payment_status FROM marketplace_orders WHERE id = ?", second.id)?.payment_status, "unpaid");
+});
+
+test("seller fulfilment status updates only after payment is paid", () => {
+  process.env.PAYMENT_WEBHOOK_SECRET = "test-secret";
+  const product = createProduct(seller, { title: "Fulfilment lamp", description: "A lamp used only to test seller fulfilment gates.", priceRands: "55.00", condition: "new", categorySlug: "barbers" });
+  moderateProduct(admin, product.id, "publish");
+  const unpaid = createOrder(buyer, product.id, 1, "collection");
+  assert.throws(() => updateSellerFulfilmentStatus(seller, unpaid.id, "collection_ready"), /after payment is paid|only after payment/i);
+  assert.throws(() => updateSellerFulfilmentStatus(buyer, unpaid.id, "shipped"), /seller/i);
+
+  const paidOrder = createOrder(buyer, product.id, 1, "delivery");
+  const body = JSON.stringify({
+    event_id: `evt_fulfil_${paidOrder.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: paidOrder.id,
+    amount_cents: 5500,
+    currency: "ZAR",
+  });
+  const signature = createHmac("sha256", "test-secret").update(body).digest("hex");
+  assert.equal(applyPaymentWebhook(body, signature).status, "processed");
+  assert.equal(get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", paidOrder.id)?.payment_status, "paid");
+
+  updateSellerFulfilmentStatus(seller, paidOrder.id, "collection_ready");
+  assert.equal(get<{ order_status: string }>("SELECT order_status FROM marketplace_orders WHERE id = ?", paidOrder.id)?.order_status, "collection_ready");
+  updateSellerFulfilmentStatus(seller, paidOrder.id, "shipped");
+  assert.equal(get<{ order_status: string }>("SELECT order_status FROM marketplace_orders WHERE id = ?", paidOrder.id)?.order_status, "shipped");
+  updateSellerFulfilmentStatus(seller, paidOrder.id, "completed");
+  assert.equal(get<{ order_status: string }>("SELECT order_status FROM marketplace_orders WHERE id = ?", paidOrder.id)?.order_status, "completed");
+  assert.throws(() => updateSellerFulfilmentStatus(stranger, paidOrder.id, "completed"), /seller/i);
 });
 
 test("image uploads accept known pictures and refuse the rest", () => {

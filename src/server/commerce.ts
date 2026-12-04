@@ -544,6 +544,28 @@ export function cancelUnpaidOrder(user: SessionUser, orderId: string): void {
   audit(user.id, "order.cancel", "order", orderId);
 }
 
+const SELLER_FULFILMENT_STATUSES = ["collection_ready", "shipped", "completed"] as const;
+export type SellerFulfilmentStatus = (typeof SELLER_FULFILMENT_STATUSES)[number];
+
+/** Seller may advance fulfilment only after payment_status is paid. */
+export function updateSellerFulfilmentStatus(user: SessionUser, orderId: string, status: SellerFulfilmentStatus): void {
+  ensureReady();
+  assertActive(user);
+  if (!SELLER_FULFILMENT_STATUSES.includes(status)) throw new AppError(400, "Choose collection ready, shipped, or completed");
+  const order = get<{ seller_id: string; payment_status: string; order_status: string }>(
+    "SELECT seller_id, payment_status, order_status FROM marketplace_orders WHERE id = ?",
+    orderId,
+  );
+  if (!order) throw new AppError(404, "Order not found");
+  if (order.seller_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the seller can update fulfilment");
+  if (order.payment_status !== "paid") throw new AppError(409, "Fulfilment updates are allowed only after payment is paid");
+  if (order.order_status === "cancelled" || order.order_status === "refunded" || order.order_status === "disputed") {
+    throw new AppError(409, "This order cannot change fulfilment status");
+  }
+  run("UPDATE marketplace_orders SET order_status = ?, updated_at = ? WHERE id = ?", status, new Date().toISOString(), orderId);
+  audit(user.id, "order.fulfilment", "order", orderId, { status });
+}
+
 export function refuseBrowserPayment(): never {
   throw new AppError(403, "Payments are confirmed only by the payment provider");
 }
