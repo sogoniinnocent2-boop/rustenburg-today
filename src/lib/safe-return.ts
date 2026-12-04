@@ -1,4 +1,7 @@
 const EXTRA = new Set([
+  "/my",
+  "/cart",
+  "/plans",
   "/tickets",
   "/community",
   "/community/new",
@@ -18,6 +21,7 @@ const EXTRA = new Set([
   "/learn",
   "/learn/new",
   "/education",
+  "/payments/return",
 ]);
 
 const ALLOWED_QUERY = new Set(["subscribe=1", "notice=subscribed", "notice=unsubscribed"]);

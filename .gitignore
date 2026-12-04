@@ -9,6 +9,9 @@ undefined
 .env
 .env.local
 .env.*.local
+.staging-secrets
+.staging-secrets.*
+.staging-secrets.raw
 *.log
 coverage
 tsconfig.tsbuildinfo

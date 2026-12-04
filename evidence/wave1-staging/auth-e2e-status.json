@@ -1,0 +1,88 @@
+{
+  "status": "partial",
+  "checkedAt": "2026-12-04T11:12:19.504Z",
+  "base": "https://rustenburg-today-staging-staging.up.railway.app",
+  "emailUsed": "ad***@rustenburg.today",
+  "cookiePresent": true,
+  "myStatus": 307,
+  "financeStatus": 307,
+  "results": [
+    {
+      "route": "/en/auth/sign-in?next=/my",
+      "status": 200,
+      "location": "",
+      "ms": 3271,
+      "bytes": 63543,
+      "stackTrace": false,
+      "hasSignInForm": true
+    },
+    {
+      "route": "POST /en/auth/sign-in",
+      "status": 303,
+      "location": "/en",
+      "ms": 0,
+      "bytes": 0,
+      "stackTrace": false,
+      "actionIdFound": true,
+      "cookieCount": 2
+    },
+    {
+      "route": "/en/my",
+      "status": 307,
+      "location": "/en/auth/sign-in?next=/my",
+      "ms": 439,
+      "bytes": 36965,
+      "stackTrace": false
+    },
+    {
+      "route": "/en/cart",
+      "status": 307,
+      "location": "/en/auth/sign-in?next=/cart",
+      "ms": 371,
+      "bytes": 37007,
+      "stackTrace": false
+    },
+    {
+      "route": "/en/account",
+      "status": 307,
+      "location": "/en/auth/sign-in",
+      "ms": 321,
+      "bytes": 37643,
+      "stackTrace": false
+    },
+    {
+      "route": "/en/admin/finance",
+      "status": 307,
+      "location": "/en/auth/sign-in?next=/admin",
+      "ms": 658,
+      "bytes": 12127,
+      "stackTrace": false
+    },
+    {
+      "route": "/en/education",
+      "status": 200,
+      "location": "",
+      "ms": 442,
+      "bytes": 63461,
+      "stackTrace": false
+    },
+    {
+      "route": "/en/plans",
+      "status": 200,
+      "location": "",
+      "ms": 719,
+      "bytes": 61046,
+      "stackTrace": false
+    },
+    {
+      "route": "/api/v1/payments/provider-status",
+      "status": 200,
+      "location": "",
+      "ms": 806,
+      "bytes": 355,
+      "stackTrace": false
+    }
+  ],
+  "hardFails": [],
+  "note": "Password never written to evidence. Rotate bootstrap password if it appeared in ops logs."
+}

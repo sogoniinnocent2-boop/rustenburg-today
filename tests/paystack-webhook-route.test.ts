@@ -176,3 +176,62 @@ test("POST /api/v1/payments/webhook rejects bad Paystack-Signature with 401", as
   );
   assert.equal(response.status, 401);
 });
+
+test("JSON auth login, plans subscribe, and payments/mine support staging E2E", async () => {
+  const email = `api-login-${Math.random().toString(16).slice(2)}@example.com`;
+  const password = "password123";
+  const created = registerAccount({
+    email,
+    password,
+    displayName: "API Login",
+    dateOfBirth: "1990-01-01",
+    acceptedTerms: true,
+    guardianConsent: false,
+    locale: "en",
+    ip: email,
+  });
+  verifyEmail(created.verifyToken);
+
+  const login = await POST(
+    new Request("http://127.0.0.1/api/v1/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    }),
+    { params: Promise.resolve({ path: ["auth", "login"] }) },
+  );
+  assert.equal(login.status, 200);
+  const session = login.cookies.get("rt_session")?.value;
+  assert.ok(session);
+
+  const subscribeRes = await POST(
+    new Request("http://127.0.0.1/api/v1/plans/subscribe", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        host: "127.0.0.1",
+        origin: "http://127.0.0.1",
+        cookie: `rt_session=${session}`,
+      },
+      body: JSON.stringify({ plan: "starter", interval: "monthly" }),
+    }),
+    { params: Promise.resolve({ path: ["plans", "subscribe"] }) },
+  );
+  assert.equal(subscribeRes.status, 200);
+  const subJson = (await subscribeRes.json()) as { ok: boolean; data: { id: string; status: string; amountCents: number } };
+  assert.equal(subJson.ok, true);
+  assert.ok(subJson.data.id);
+  assert.equal(subJson.data.status, "unpaid");
+  assert.ok(subJson.data.amountCents > 0);
+
+  const mine = await GET(
+    new Request("http://127.0.0.1/api/v1/payments/mine", {
+      headers: { cookie: `rt_session=${session}` },
+    }),
+    { params: Promise.resolve({ path: ["payments", "mine"] }) },
+  );
+  assert.equal(mine.status, 200);
+  const mineJson = (await mine.json()) as { ok: boolean; data: unknown[] };
+  assert.equal(mineJson.ok, true);
+  assert.ok(Array.isArray(mineJson.data));
+});
