@@ -23,6 +23,7 @@ import { readUpload } from "@/server/uploads";
 import { get } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { latestPoint, mySafety, raiseSos, recordPoint, startSharing } from "@/server/safetrack";
+import { collectPublicAnalytics, rateLimit } from "@/server/store";
 
 export const runtime = "nodejs";
 
@@ -106,6 +107,11 @@ function originAllowed(request: Request): boolean {
   if (url.pathname === "/api/v1/payments/webhook" || url.pathname === "/api/v1/payments/webhook/paystack") return true;
   // JSON login is used by staging E2E / API clients without a browser Origin.
   if (url.pathname === "/api/v1/auth/login") return true;
+  // sendBeacon often omits Origin; allow only the privacy collect path when same-site hints match.
+  if (url.pathname === "/api/v1/analytics/collect") {
+    const site = request.headers.get("sec-fetch-site");
+    if (site === "same-origin" || site === "same-site" || site === "none") return true;
+  }
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (!origin || !host) return false;
@@ -353,6 +359,19 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     }
   }
   if (key === "orders/pay" || key.endsWith("/pay")) return fail("Payments are confirmed only by the payment provider", 403);
+  if (key === "analytics/collect") {
+    try {
+      const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+      rateLimit(`analytics-collect:${ip}`, 120, 60 * 60 * 1000);
+      const body = (await request.json().catch(() => ({}))) as { event?: string; path?: string };
+      const user = userFromCookie(cookieOf(request));
+      const saved = collectPublicAnalytics(String(body.event || "page_view"), body.path, user?.id ?? null);
+      return json({ recorded: saved.recorded, event: saved.event, path: saved.path });
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Analytics collect failed", status);
+    }
+  }
   if (path[0] === "ads" && path[2] === "impression") {
     try {
       const body = await request.json().catch(() => ({} as { viewable?: boolean }));
