@@ -17,8 +17,10 @@
     "note": "NEW empty volume — not rustenburg-today-volume (production)"
   },
   "domain": "https://rustenburg-today-staging-staging.up.railway.app",
-  "deploymentId": "e8249196-9e14-4d85-a308-7e33b6d8022e",
+  "deploymentId": "463d66d4-771c-411d-8e14-a6a3505ba321",
   "deploymentStatus": "SUCCESS",
+  "tipAtDeploy": "3ebd759",
+  "followUpTip": "f8da11c",
   "health": {
     "url": "https://rustenburg-today-staging-staging.up.railway.app/api/v1/health",
     "status": 200,

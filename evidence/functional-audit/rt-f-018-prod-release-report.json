@@ -1,0 +1,30 @@
+{
+  "ticket": "RT-F-018",
+  "pushedCommit": "60da5e0f839959af55a569d5cc87032172782a37",
+  "railwayDeploymentId": "c7209938-20c3-4a78-b73c-23d5092e036c",
+  "railwayStatus": "SUCCESS",
+  "releasedAt": "2026-12-04T06:28:49+02:00",
+  "prePush": {
+    "npmTest": "78/78 PASS",
+    "migrationInCommit": "0022_elite_learners_licence_brand",
+    "secretsInCommit": false,
+    "unrelatedLocalFilesNotPushed": [
+      "evidence/wave2-staging/admin-workflow-results.json",
+      "next-env.d.ts",
+      "db.prepare(s).get().c"
+    ]
+  },
+  "productionDb": {
+    "migrationApplied": true,
+    "migrationId": "0022_elite_learners_licence_brand",
+    "appliedAt": "2026-12-04T04:29:45.981Z",
+    "freePlanSummary": "A public business profile, news, jobs, notices, core lessons, Elite Learner's Licence Practice, games and competition entry stay free.",
+    "questions": ["k53-side", "k53-red", "k53-stop", "k53-urban"],
+    "practiceAttemptsByTrack": {},
+    "users": 19,
+    "usersActive": 4,
+    "database": "ok"
+  },
+  "productionRoutes": "evidence/functional-audit/rt-f-018-prod-route-results.json",
+  "paystackTouched": false
+}
