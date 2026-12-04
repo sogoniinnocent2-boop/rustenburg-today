@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { before, test } from "node:test";
+import { after, before, test } from "node:test";
 import { backupAlertPath, backupPlatformStatus, createBackup, latestBackupStatus, restoreBackupIsolated } from "../src/server/backup";
 import { useTestDatabase } from "../src/server/init";
 import { requestAi } from "../src/server/ai";
@@ -10,6 +10,7 @@ import { get } from "../src/server/db";
 import { paymentProviderStatus } from "../src/server/payments";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rt-backup-"));
+const priorPaymentProvider = process.env.PAYMENT_PROVIDER;
 
 before(() => {
   useTestDatabase(dir);
@@ -17,6 +18,11 @@ before(() => {
   delete process.env.AI_PROVIDER;
   delete process.env.AI_API_KEY;
   delete process.env.PAYMENT_PROVIDER;
+});
+
+after(() => {
+  if (priorPaymentProvider === undefined) delete process.env.PAYMENT_PROVIDER;
+  else process.env.PAYMENT_PROVIDER = priorPaymentProvider;
 });
 
 test("a backup without a different disk is a failure", () => {
@@ -46,12 +52,18 @@ test("a verified off-site copy is the only successful backup", () => {
   assert.equal(platform.offsiteDirConfigured, true);
   assert.equal(platform.s3Configured, false);
   assert.equal(platform.latest.ok, true);
+  assert.equal(platform.latest.hasOffsiteArtifact, true);
+  assert.equal("offsiteDb" in platform.latest, false);
+  const raw = JSON.stringify(platform);
+  assert.equal(raw.includes(saved.offsiteDb), false);
+  assert.equal(raw.includes(process.env.BACKUP_S3_SECRET_KEY || "___never___"), false);
   const isolate = fs.mkdtempSync(path.join(os.tmpdir(), "rt-restore-isolate-"));
   const restored = restoreBackupIsolated(saved.offsiteDb, isolate);
   assert.equal(restored.ok, true);
   assert.equal(restored.integrity, "ok");
   assert.ok(restored.users >= 0);
   assert.throws(() => restoreBackupIsolated(saved.offsiteDb, dir), /outside the live data directory/);
+  assert.throws(() => restoreBackupIsolated(path.join(dir, "rustenburg.db"), isolate), /live database/);
 });
 
 test("the assistant stays off and does not store the request text", () => {

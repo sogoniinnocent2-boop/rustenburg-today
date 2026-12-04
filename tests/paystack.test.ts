@@ -104,6 +104,8 @@ test("refuse-browser-pay still blocks client-side payment confirmation", () => {
 });
 
 test("initializePaystackPayment refuses when secret or payment_mode is missing", async () => {
+  process.env.PAYMENT_PROVIDER = "paystack";
+  delete process.env.PAYSTACK_SECRET_KEY;
   putSetting("payment_mode", "sandbox");
   await assert.rejects(
     () =>
@@ -132,9 +134,25 @@ test("initializePaystackPayment refuses when secret or payment_mode is missing",
       }),
     (error: unknown) => error instanceof AppError && error.status === 503 && /disabled/i.test(error.message),
   );
+
+  delete process.env.PAYMENT_PROVIDER;
+  putSetting("payment_mode", "sandbox");
+  await assert.rejects(
+    () =>
+      initializePaystackPayment({
+        email: buyer.email,
+        amountCents: 1000,
+        referenceType: "order",
+        referenceId: crypto.randomUUID(),
+        userId: buyer.id,
+        callbackUrl: "http://127.0.0.1:3000/en/payments/return",
+      }),
+    (error: unknown) => error instanceof AppError && error.status === 503 && /No payment provider/i.test(error.message),
+  );
 });
 
 test("initializePaystackPayment creates a pending row and returns Paystack URLs from fetch", async () => {
+  process.env.PAYMENT_PROVIDER = "paystack";
   process.env.PAYSTACK_SECRET_KEY = "sk_test_example";
   putSetting("payment_mode", "sandbox");
   const product = createProduct(seller, {
@@ -283,6 +301,7 @@ test("Paystack-Signature whsec_ verification rejects replay and prefers modern h
 });
 
 test("verifyPaystackTransaction fulfils a successful mocked verify response", async () => {
+  process.env.PAYMENT_PROVIDER = "paystack";
   process.env.PAYSTACK_SECRET_KEY = "sk_test_verify";
   putSetting("payment_mode", "live");
   const product = createProduct(seller, {
