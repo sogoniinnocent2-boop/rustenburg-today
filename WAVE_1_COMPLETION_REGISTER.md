@@ -14,9 +14,9 @@
 | Education hub | **PASS** (unit) / **PARTIAL** (browser) | Unit: challenges, certificates, typing/coding games, careers in `subscriptions-cart-education.test.ts`. Browser: `/en/education` **404 on production** | Deploy wave1; content fill; browser hub E2E |
 | My Rustenburg | **PARTIAL** | Route + auth gate in codebase (`src/app/[locale]/my/page.tsx`); production GET `/en/my` **404** (not deployed). Smoke documents expected redirect once live | Deploy; unauth redirect + authed hub browser proof |
 | Finance (admin snapshot) | **PASS** (unit) | `tests/finance-checkout.test.ts`; admin gate asserted in `tests/integration-routes.test.ts` | Staging/admin UI E2E (needs staging service) |
-| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Owed obligations + `paid_offline` in `finance-checkout.test.ts`; `listMyPayoutObligations` / seller statement; UI copy stays offline-settlement | No Paystack Transfer / automatic bank payout |
+| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Owed obligations + `paid_offline` in `finance-checkout.test.ts`; `listMyPayoutObligations` / seller + billing + My Rustenburg statements; organiser report `owedPayoutNetCents`; index on `(beneficiary_user_id, status)` in **0032** (no extra 0033) | No Paystack Transfer / automatic bank payout — see settlement note below |
 | SafeTrack | **PASS** (unit) | `tests/platform.test.ts` safetrack consent/SOS/emergency; journey check-in honesty | Mobile live location app still absent (documented product limit) |
-| 32 desks (department assignments) | **PASS** (prior ops) / **PASS** (catalog unit) | Prior launch/audit: 32 desks × 3 editors. City desk catalog unit: **80** kinds in `tests/desks.test.ts`. Matrix harness: `tests/department-matrix-32.test.ts` (branch WIP if uncommitted) | Do not confuse catalog (80) with department assignment matrix (32) |
+| 32 desks (department assignments) | **PASS** (unit matrix) | `tests/department-matrix-32.test.ts` — each of 32 manageable desks assign-only `canPublishSection` + revoke; one news publish. Admin smoke: `tests/admin-publish-workflow.test.ts`. Catalog kinds remain **80** in `tests/desks.test.ts` | Do not confuse catalog (80) with department assignment matrix (32) |
 | Staging (Railway) | **PARTIAL** | Empty env created: id `b659510c-7cdd-4d72-8b9b-e140b06984c1` — `evidence/wave1-staging/README.md`. CLI relinked to **production** | Owner: new empty volume (never production volume), staging vars, deploy service — see README / `BLOCKED.md` |
 | Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
 | Browser E2E | **PARTIAL** | Read-only prod GETs in `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` (**verdict PARTIAL**). Server function smoke: `tests/integration-routes.test.ts` **PASS** | Full authenticated browser E2E on staging after volume/vars; not claimed here |
@@ -34,13 +34,15 @@
 | Integration routes test (`ensureReady`) | PASS (3/3) |
 | Browser/public smoke | PARTIAL (health/home/plans OK; education/my/cart not on production) |
 
-## Payout settlement note (honest)
+## Payout settlement note (honest) — remains for REAL Paystack Transfer
 
 Obligation rows and `paid_offline` are **not** provider payouts. Still required before claiming automatic bank settlement:
 
-1. Paystack Transfer (or similar) + beneficiary bank/KYC profile  
-2. Distinct transfer status model vs manual `paid_offline`  
-3. Idempotency / reconciliation and live `payment_mode` cutover  
+1. **Paystack Transfer (or similar)** — create recipient (bank / subaccount), initiate transfer for owed nets, persist provider transfer id + webhook status.  
+2. **Beneficiary bank details** — verified seller/organiser payout profile (account number, bank code, KYC) before any transfer API call.  
+3. **Status model** — e.g. `transfer_pending` / `transfer_success` / `transfer_failed` distinct from manual `paid_offline`; never auto-flip to paid without provider confirmation.  
+4. **Idempotency & reconciliation** — one transfer per obligation (or batched settlement run), admin retry, financeSnapshot totals for in-flight transfers.  
+5. **Ops cutover** — live `payment_mode`, Paystack Transfer enablement on the merchant, balance funding, then deliberate move off offline EFT + `markPayoutObligationPaidOffline`.
 
 Until those land, UI and admin copy must keep saying bank transfer is **offline**.
 
