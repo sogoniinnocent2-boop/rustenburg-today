@@ -320,8 +320,7 @@ export function Field({ label, children }: { label: string; children: React.Reac
   );
 }
 
-export const control = "w-full rounded-2xl border border-white/70 bg-white/70 px-3 py-2 text-graphite backdrop-blur dark:border-white/15 dark:bg-white/10 dark:text-cloud";
-export const button = "rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud shadow-lg shadow-navy/20 hover:bg-emerald";
+export { control, button } from "@/components/ui/forms";
 
 export function Money({ cents }: { cents: number | null | undefined }) {
   return <span>{formatMoney(cents)}</span>;

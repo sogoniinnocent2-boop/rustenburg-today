@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { control } from "@/components/chrome";
+import { control } from "@/components/ui/forms";
 
 export function PasswordField({
   label,
