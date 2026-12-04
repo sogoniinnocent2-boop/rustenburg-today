@@ -63,6 +63,23 @@ export function setFinanceFeeSettings(
   putSetting("ticket_service_fee_bps", requireBpsInput("ticket_service_fee_bps", input.ticketServiceFeeBps));
 }
 
+/**
+ * Admin-only payment_mode gate. Does not invent provider credentials.
+ * `live` requires confirmLive === "LIVE" so sandbox enablement stays deliberate.
+ */
+export function setPaymentModeSetting(user: SessionUser, mode: string, confirmLive?: string | null): void {
+  ensureReady();
+  requirePermission(user.id, "admin.access");
+  const next = mode.trim().toLowerCase();
+  if (next !== "disabled" && next !== "sandbox" && next !== "live") {
+    throw new AppError(400, "payment_mode must be disabled, sandbox, or live");
+  }
+  if (next === "live" && (confirmLive || "").trim() !== "LIVE") {
+    throw new AppError(400, "Type LIVE to enable live payment_mode");
+  }
+  putSetting("payment_mode", next);
+}
+
 export type AnalyticsSnapshot = {
   available: boolean;
   last7Days: Array<{ event_name: string; count: number }>;

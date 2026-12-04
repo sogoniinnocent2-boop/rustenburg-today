@@ -31,7 +31,7 @@
 | Property viewing / agent enquiry | **PASS** (unit) | `tests/property-viewing.test.ts` — slug page form wiring (`propertyVisitAction`, Request a viewing); published listing → `requestViewing` `requested`; stay request path | Browser viewing E2E on staging |
 | Advertising create → unpaid → Paystack CTA | **PASS** (unit) | `tests/campaign-unpaid.test.ts` — `createCampaign` → `payment_status=unpaid` + `listAdvertiserCampaigns`; account tab wires `PaystackPayForm` `referenceType=campaign` | Live/sandbox charge not proven this wave |
 | OAuth | **PASS** (unit honesty) / **BLOCKED** (live) | `tests/oauth.test.ts` — providers stay closed without credentials | Configure Google/Facebook/Apple apps; live link proof |
-| Live payments | **BLOCKED** | Provider status unit tests require keys + `sandbox`/`live` mode; production honesty historically “payments disabled” | Owner enables sandbox/live Paystack deliberately; no live charge this wave |
+| Live payments | **BLOCKED** | Provider status unit tests require keys + `sandbox`/`live` mode; admin finance can flip `payment_mode` (`setPaymentModeSetting`; live needs type `LIVE`) but credentials stay env-only | Owner sets Paystack env + sandbox mode deliberately; no live charge this wave |
 | Content | **PARTIAL** | Platform shell routes live; public-launch smoke noted empty official/news gaps; wave1 education/my/cart not on prod yet | Editorial fill; staging publish rehearsal; deploy wave1 surfaces |
 
 ## Smoke verdict (2026-12-04)

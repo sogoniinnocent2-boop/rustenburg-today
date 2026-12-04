@@ -12,8 +12,9 @@ import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
 import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
-import { getPayoutBankProfileSummary, listOwedPayoutObligations, listRefundRequestedTickets } from "@/server/payments";
+import { getPayoutBankProfileSummary, listOwedPayoutObligations, listRefundRequestedTickets, paymentProviderStatus } from "@/server/payments";
 import { currentUser } from "@/server/session";
+import { setting } from "@/server/store";
 
 export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
 
@@ -354,8 +355,38 @@ async function FinanceDesk({ locale }: { locale: string }) {
     return <p className="text-sm" role="alert">Finance aggregates need admin.access.</p>;
   }
   const plans = listPlans("all");
+  const provider = paymentProviderStatus();
+  const paymentMode = setting("payment_mode", "disabled");
   return (
     <div className="space-y-6">
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Payment provider</h2>
+        <p>
+          Provider: {provider.provider} · checkout {provider.enabled ? "enabled" : "disabled"} · payment_mode: {paymentMode}
+        </p>
+        <p className="text-muted">{provider.reason}</p>
+        <p className="text-muted">
+          Credentials come from environment variables. This form only flips payment_mode. Live charges need type LIVE confirmation — sandbox is the safe staging choice.
+        </p>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="payment_mode" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <label className="grid gap-1">
+            <span>payment_mode</span>
+            <select name="payment_mode" className={control} defaultValue={paymentMode}>
+              <option value="disabled">disabled</option>
+              <option value="sandbox">sandbox</option>
+              <option value="live">live</option>
+            </select>
+          </label>
+          <label className="grid gap-1">
+            <span>Type LIVE only when enabling live mode</span>
+            <input name="confirmLive" className={control} placeholder="leave blank for disabled/sandbox" autoComplete="off" />
+          </label>
+          <button className={button}>Update payment_mode</button>
+        </form>
+      </section>
       <section className="glass-card space-y-2 p-4 text-sm">
         <h2 className="font-serif text-2xl">Verified payments</h2>
         <p className="text-muted">Real aggregates from the payments table only. Zeros mean none are on file.</p>

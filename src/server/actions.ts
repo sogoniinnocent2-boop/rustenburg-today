@@ -25,7 +25,7 @@ import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
-import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
+import { assertPaystackCheckoutEnabled, setFinanceFeeSettings, setPaymentModeSetting } from "./finance";
 import { initializePaystackPayment, markPayoutBankReviewedOffline, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, upsertPayoutBankProfile, type PaymentReferenceType } from "./payments";
 import { attemptChallenge, codingChallengeSet, createHomework, decideTutorBooking, gradeCodingChallenge, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
@@ -1414,6 +1414,8 @@ export async function planAction(form: FormData): Promise<void> {
         marketplaceCommissionBps: text(form, "marketplace_commission_bps"),
         ticketServiceFeeBps: text(form, "ticket_service_fee_bps"),
       });
+    } else if (intent === "payment_mode") {
+      setPaymentModeSetting(user, text(form, "payment_mode"), text(form, "confirmLive") || null);
     } else if (intent === "payout_offline") {
       markPayoutObligationPaidOffline(user, text(form, "id"), text(form, "notes") || null);
     } else if (intent === "payout_bank_review") {

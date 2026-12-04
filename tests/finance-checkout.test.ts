@@ -9,7 +9,7 @@ import { createOrder, createProduct, moderateProduct } from "../src/server/comme
 import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { createHmac } from "node:crypto";
-import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot, setFinanceFeeSettings } from "../src/server/finance";
+import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot, setFinanceFeeSettings, setPaymentModeSetting } from "../src/server/finance";
 import { useTestDatabase } from "../src/server/init";
 import {
   applyPaymentWebhook,
@@ -160,6 +160,23 @@ test("admin can set marketplace_commission_bps and ticket_service_fee_bps", () =
   const snap = financeSnapshot(admin);
   assert.equal(snap.marketplaceCommissionBps, 250);
   assert.equal(snap.ticketServiceFeeBps, 150);
+});
+
+test("admin can set payment_mode to sandbox; live needs LIVE confirmation", () => {
+  assert.throws(
+    () => setPaymentModeSetting(buyer, "sandbox"),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+  setPaymentModeSetting(admin, "sandbox");
+  assert.equal(setting("payment_mode", "disabled"), "sandbox");
+  assert.throws(
+    () => setPaymentModeSetting(admin, "live", "yes"),
+    (error: unknown) => error instanceof AppError && error.status === 400 && /LIVE/i.test(error.message),
+  );
+  setPaymentModeSetting(admin, "live", "LIVE");
+  assert.equal(setting("payment_mode", "disabled"), "live");
+  setPaymentModeSetting(admin, "disabled");
+  assert.equal(setting("payment_mode", "disabled"), "disabled");
 });
 
 test("paystackCheckoutAction gate stays blocked when provider is disabled", () => {
