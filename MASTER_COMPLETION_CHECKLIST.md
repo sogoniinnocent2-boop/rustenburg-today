@@ -28,7 +28,7 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 | --- | --- | --- |
 | My Rustenburg dashboard | DONE | Real SQLite aggregates |
 | Admin dashboard polish | DONE | Real counts + Paystack readiness pills |
-| Department provisioning UX | DONE | Create / assign / assign-all desks |
+| Department / desk authenticated UI | DONE | `/department` surface-dashboard; real coverage/drafts/published from `coverageBySection` + `deskItems`/`deskStoryReport`; `/desk` redirects; admin assign-all unchanged |
 | Private-route HTTP redirect | VERIFIED | Prod `307` → `/en/auth/sign-in?next=/my|/cart|/admin` |
 | Ticketing lifecycle | IN_PROGRESS | QR/check-in/commission present; live charge BLOCKED |
 | Property / business / marketplace / ads | DONE | Empty states + honest campaign stats; unpaid until verified |

@@ -12,7 +12,7 @@ export default async function CareerExplorerPage({ params }: { params: Promise<{
   const careers = listCareerPaths();
 
   return (
-    <div className="space-y-8">
+    <div className="surface-news space-y-8 p-3 md:p-5">
       <PageIntro
         locale={locale}
         kicker="Education"

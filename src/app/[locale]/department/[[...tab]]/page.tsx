@@ -12,12 +12,20 @@ import { newsCategories } from "@/server/editorial";
 import { businessCategories } from "@/server/commerce";
 import { moduleByKey, moduleKeyForSection } from "@/server/city";
 import { ARTICLE_REACTIONS } from "@/lib/reactions";
-import { assignedSections, deskItems, deskStoryReport, manageableSections } from "@/server/departments";
+import { assignedSections, coverageBySection, deskItems, deskStoryReport, manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { currentUser } from "@/server/session";
 import { deskPublishAction, signInAction } from "@/server/actions";
 
 export const metadata = { robots: { index: false, follow: false } };
+
+function isDraftStatus(status: string): boolean {
+  return status === "draft" || status === "in_review" || status === "changes_requested" || status === "pending";
+}
+
+function isPublishedStatus(status: string): boolean {
+  return status === "published";
+}
 
 export default async function DepartmentPage({
   params,
@@ -68,6 +76,8 @@ export default async function DepartmentPage({
   }
 
   const active = tab?.[0];
+  const coverageRows = coverageBySection();
+  const coverageMap = new Map(coverageRows.map((row) => [row.section_slug, row.editors]));
   const deskCards = mine
     .map((slug) => {
       const section = sectionBySlug(slug);
@@ -78,15 +88,26 @@ export default async function DepartmentPage({
         label: t(locale, section.titleKey),
         division: division ? t(locale, division.labelKey) : "Other desks",
         divisionId: division?.id || "other",
+        editors: coverageMap.get(slug) ?? 0,
       };
     })
-    .filter(Boolean) as Array<{ slug: string; label: string; division: string; divisionId: string }>;
+    .filter(Boolean) as Array<{ slug: string; label: string; division: string; divisionId: string; editors: number }>;
 
   if (!active) {
     const orderedDivisions = [
       ...divisions.map((division) => ({ id: division.id, label: t(locale, division.labelKey) })),
       { id: "other", label: "Other desks" },
     ];
+    let overviewPublished = 0;
+    let overviewDrafts = 0;
+    for (const slug of mine) {
+      for (const item of deskItems(user.id, slug)) {
+        const status = String(item.status || "");
+        if (isPublishedStatus(status)) overviewPublished += 1;
+        else if (isDraftStatus(status)) overviewDrafts += 1;
+      }
+    }
+    const coveredMine = deskCards.filter((desk) => desk.editors > 0).length;
     return (
       <div className="surface-dashboard space-y-6 p-4 md:p-6">
         <PageIntro
@@ -95,10 +116,29 @@ export default async function DepartmentPage({
           summary={`${user.displayName} · ${mine.length} department${mine.length === 1 ? "" : "s"} on this login. Switch desks without signing out — each workspace keeps its own stories and records.`}
         />
         <Notice error={query.error} notice={query.notice === "staff-created" ? "Staff account created. One-time password is in data/." : query.notice} />
-        <div className="flex flex-wrap gap-2">
-          <StatusPill tone="brand">{mine.length} desk{mine.length === 1 ? "" : "s"}</StatusPill>
-          <StatusPill tone="champagne">{user.displayName}</StatusPill>
-        </div>
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Desk summary">
+          <div className="glass-card space-y-2 p-4">
+            <StatusPill tone="brand">Desks</StatusPill>
+            <p className="font-serif text-3xl text-forest dark:text-cloud">{mine.length}</p>
+          </div>
+          <div className="glass-card space-y-2 p-4">
+            <StatusPill tone={coveredMine === mine.length ? "accent" : "warn"}>Coverage</StatusPill>
+            <p className="font-serif text-3xl text-forest dark:text-cloud">
+              {coveredMine}/{mine.length}
+            </p>
+            <p className="text-xs text-muted">Assigned editors from department_assignments</p>
+          </div>
+          <div className="glass-card space-y-2 p-4">
+            <StatusPill tone={overviewDrafts ? "champagne" : "neutral"}>Drafts</StatusPill>
+            <p className="font-serif text-3xl text-forest dark:text-cloud">{overviewDrafts}</p>
+            <p className="text-xs text-muted">Your deskItems still in draft or review</p>
+          </div>
+          <div className="glass-card space-y-2 p-4">
+            <StatusPill tone={overviewPublished ? "accent" : "neutral"}>Published</StatusPill>
+            <p className="font-serif text-3xl text-forest dark:text-cloud">{overviewPublished}</p>
+            <p className="text-xs text-muted">Your deskItems live on the public site</p>
+          </div>
+        </section>
         <p className="max-w-2xl text-sm">Department accounts own the live content for this website. Publish what residents should see on the home page and section pages. Actions stay attributed to {user.displayName}.</p>
         <div className="space-y-8">
           {orderedDivisions.map((division) => {
@@ -110,9 +150,12 @@ export default async function DepartmentPage({
                 <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {cards.map((desk) => (
                     <li key={desk.slug}>
-                      <Link className="glass-card lift block space-y-1 px-4 py-5 transition" href={localePath(locale, `/department/${desk.slug}`)}>
+                      <Link className="glass-card lift block space-y-2 px-4 py-5 transition" href={localePath(locale, `/department/${desk.slug}`)}>
                         <strong className="font-serif text-2xl text-forest dark:text-cloud">{desk.label}</strong>
                         <p className="text-sm text-muted">Publish headlines and updates for /{desk.slug}</p>
+                        <StatusPill tone={desk.editors ? "accent" : "warn"}>
+                          {desk.editors} editor{desk.editors === 1 ? "" : "s"}
+                        </StatusPill>
                       </Link>
                     </li>
                   ))}
@@ -132,28 +175,51 @@ export default async function DepartmentPage({
   const moduleKey = moduleKeyForSection(active);
   const totalViews = report.reduce((sum, row) => sum + row.views, 0);
   const totalReactions = report.reduce((sum, row) => sum + row.reactions, 0);
+  const deskEditors = coverageMap.get(active) ?? 0;
+  const storyPublished = report.filter((row) => isPublishedStatus(row.status)).length;
+  const storyDrafts = report.filter((row) => isDraftStatus(row.status)).length;
+  const recordPublished = items.filter((item) => item.kind !== "story" && isPublishedStatus(String(item.status || ""))).length;
+  const recordDrafts = items.filter((item) => item.kind !== "story" && isDraftStatus(String(item.status || ""))).length;
+  const publishedCount = storyPublished + recordPublished;
+  const draftCount = storyDrafts + recordDrafts;
 
   return (
-    <div className="surface-dashboard space-y-4 p-4 md:p-6">
+    <div className="surface-dashboard space-y-6 p-4 md:p-6">
       <PageIntro locale={locale} title={`${t(locale, meta.titleKey)} content desk`} summary={`${user.displayName} · keep /${active} informative for the public site.`} />
       <Notice error={query.error} notice={query.notice === "published" ? "Published on the public department page." : query.notice === "draft" ? "Saved as a draft." : query.notice === "staff-created" ? "Staff account created. One-time password is in data/." : query.notice} />
-      <p className="mb-4 text-sm"><Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/department")}>All content desks</Link></p>
+      <p className="text-sm"><Link className="font-semibold text-emerald" href={localePath(locale, "/department")}>All content desks</Link></p>
       <DeskSwitcher
         locale={locale}
         active={active}
         desks={deskCards.map(({ slug, label, division }) => ({ slug, label, division }))}
       />
-      <p className="mb-4 text-sm">What you publish here appears on <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, `/${active}`)}>/{active}</Link>. SAnews wires keep feeding News separately.</p>
+      <section className="grid gap-3 sm:grid-cols-3" aria-label="Desk counts">
+        <div className="glass-card space-y-2 p-4">
+          <StatusPill tone={deskEditors ? "accent" : "warn"}>Coverage</StatusPill>
+          <p className="font-serif text-3xl text-forest dark:text-cloud">{deskEditors}</p>
+          <p className="text-xs text-muted">Editors assigned to /{active}</p>
+        </div>
+        <div className="glass-card space-y-2 p-4">
+          <StatusPill tone={draftCount ? "champagne" : "neutral"}>Drafts</StatusPill>
+          <p className="font-serif text-3xl text-forest dark:text-cloud">{draftCount}</p>
+          <p className="text-xs text-muted">From deskStoryReport / deskItems — zeros stay zero</p>
+        </div>
+        <div className="glass-card space-y-2 p-4">
+          <StatusPill tone={publishedCount ? "accent" : "neutral"}>Published</StatusPill>
+          <p className="font-serif text-3xl text-forest dark:text-cloud">{publishedCount}</p>
+          <p className="text-xs text-muted">Live department stories or your desk records</p>
+        </div>
+      </section>
+      <p className="text-sm">What you publish here appears on <Link className="font-semibold text-emerald" href={localePath(locale, `/${active}`)}>/{active}</Link>. SAnews wires keep feeding News separately.</p>
       <div className="grid gap-8 lg:grid-cols-2">
         <section className="space-y-8">
-          <div className="rounded-2xl bg-white p-5 dark:bg-white/5">
-            <h2 className="font-serif text-2xl">Story update</h2>
-            <p className="mt-1 text-sm">Headline, picture and story for the {t(locale, meta.titleKey)} page.</p>
+          <div className="glass-card space-y-2 p-5">
+            <SectionHeading title="Story update" as="h2" summary={`Headline, picture and story for the ${t(locale, meta.titleKey)} page.`} />
             <StoryUpdateForm locale={locale} section={active} />
           </div>
-          <div className="rounded-2xl bg-white p-5 dark:bg-white/5">
-            <h2 className="font-serif text-2xl">Department records</h2>
-            {active === "news" ? <p className="mt-2 text-sm">Use the story update above for news headlines. SAnews wires stay on the public News page automatically.</p> : null}
+          <div className="glass-card space-y-2 p-5">
+            <SectionHeading title="Department records" as="h2" />
+            {active === "news" ? <p className="text-sm">Use the story update above for news headlines. SAnews wires stay on the public News page automatically.</p> : null}
             {active === "jobs" ? <JobsDeskForm locale={locale} /> : null}
             {active === "events" ? <EventsDeskForm locale={locale} /> : null}
             {active === "learn" ? <LearnDeskForm locale={locale} /> : null}
@@ -165,17 +231,22 @@ export default async function DepartmentPage({
           </div>
         </section>
         <section className="space-y-8">
-          <div className="rounded-2xl bg-white p-5 dark:bg-white/5">
+          <div className="glass-card space-y-3 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <h2 className="font-serif text-2xl">Story report</h2>
-                <p className="mt-1 text-sm">Views and Facebook-style reactions for {t(locale, meta.titleKey)} department stories.</p>
-              </div>
+              <SectionHeading
+                title="Story report"
+                as="h2"
+                summary={`Views and Facebook-style reactions for ${t(locale, meta.titleKey)} department stories.`}
+              />
               <a className={button} href={`/api/v1/desk/report?section=${encodeURIComponent(active)}`}>Download CSV</a>
             </div>
-            <p className="mt-3 text-sm">{report.length} {report.length === 1 ? "story" : "stories"} · {totalViews} views · {totalReactions} reactions</p>
+            <div className="flex flex-wrap gap-2">
+              <StatusPill tone="neutral">{report.length} {report.length === 1 ? "story" : "stories"}</StatusPill>
+              <StatusPill tone="champagne">{totalViews} views</StatusPill>
+              <StatusPill tone="brand">{totalReactions} reactions</StatusPill>
+            </div>
             {report.length ? (
-              <div className="mt-4 overflow-x-auto">
+              <div className="overflow-x-auto">
                 <table className="min-w-full text-left text-sm">
                   <thead>
                     <tr className="border-b border-black/10 text-xs uppercase tracking-wide text-muted dark:border-white/10">
@@ -189,8 +260,13 @@ export default async function DepartmentPage({
                     {report.map((row) => (
                       <tr key={row.id} className="border-b border-black/5 align-top dark:border-white/10">
                         <td className="py-3 pr-3">
-                          <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, `/news/${row.slug}`)}>{row.title}</Link>
-                          <p className="text-xs text-muted">{row.status} · {row.author}{row.publishedAt ? ` · ${row.publishedAt.slice(0, 10)}` : ""}</p>
+                          <Link className="font-semibold text-emerald" href={localePath(locale, `/news/${row.slug}`)}>{row.title}</Link>
+                          <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+                            <StatusPill tone={isPublishedStatus(row.status) ? "accent" : isDraftStatus(row.status) ? "champagne" : "neutral"}>
+                              {row.status}
+                            </StatusPill>
+                            <span>{row.author}{row.publishedAt ? ` · ${row.publishedAt.slice(0, 10)}` : ""}</span>
+                          </p>
                         </td>
                         <td className="py-3 pr-3">{row.views}</td>
                         <td className="py-3 pr-3">{row.reactions}</td>
@@ -208,28 +284,47 @@ export default async function DepartmentPage({
                 </table>
               </div>
             ) : (
-              <p className="mt-3 text-sm">No department stories yet. Publish a story update to start the report.</p>
+              <EmptyState
+                locale={locale}
+                title="No department stories yet"
+                hint="Publish a story update to start the report. Counts stay at zero until real articles exist."
+              />
             )}
           </div>
-          <div className="rounded-2xl bg-white p-5 dark:bg-white/5">
-            <h2 className="font-serif text-2xl">Your updates</h2>
+          <div className="glass-card space-y-3 p-5">
+            <SectionHeading title="Your updates" as="h2" summary="Items attributed to this login for the active desk." />
             {items.length ? (
-              <ul className="mt-3 space-y-2">
-                {items.map((item) => (
-                  <li key={String(item.id)} className="flex gap-3 rounded-xl border border-black/5 px-3 py-2 text-sm dark:border-white/10">
-                    {item.image ? <img src={String(item.image)} alt="" className="h-14 w-20 rounded-lg object-cover" /> : null}
-                    <div>
-                      <strong>{String(item.title)}</strong>
-                      <p>{String(item.status)} · {String(item.updated_at || "").slice(0, 16)}{item.kind === "story" ? ` · ${Number(item.views) || 0} views` : ""}</p>
-                      {item.kind === "story" && item.slug ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, `/news/${item.slug}`)}>Open story</Link> : null}
-                      {item.kind !== "story" && item.slug ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, `/${active}/${item.slug}`)}>Open</Link> : null}
-                      {item.kind !== "story" && !item.slug ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, `/${active}/${item.id}`)}>Open</Link> : null}
-                    </div>
-                  </li>
-                ))}
+              <ul className="space-y-2">
+                {items.map((item) => {
+                  const status = String(item.status || "");
+                  return (
+                    <li key={String(item.id)} className="flex gap-3 rounded-xl bg-white/70 px-3 py-2 text-sm dark:bg-white/5">
+                      {item.image ? <img src={String(item.image)} alt="" className="h-14 w-20 rounded-lg object-cover" /> : null}
+                      <div className="space-y-1">
+                        <strong>{String(item.title)}</strong>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusPill tone={isPublishedStatus(status) ? "accent" : isDraftStatus(status) ? "champagne" : "neutral"}>
+                            {status || "unknown"}
+                          </StatusPill>
+                          <span className="text-xs text-muted">
+                            {String(item.updated_at || "").slice(0, 16)}
+                            {item.kind === "story" ? ` · ${Number(item.views) || 0} views` : ""}
+                          </span>
+                        </div>
+                        {item.kind === "story" && item.slug ? <Link className="font-semibold text-emerald" href={localePath(locale, `/news/${item.slug}`)}>Open story</Link> : null}
+                        {item.kind !== "story" && item.slug ? <Link className="font-semibold text-emerald" href={localePath(locale, `/${active}/${item.slug}`)}>Open</Link> : null}
+                        {item.kind !== "story" && !item.slug ? <Link className="font-semibold text-emerald" href={localePath(locale, `/${active}/${item.id}`)}>Open</Link> : null}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
-              <p className="mt-3 text-sm">Nothing from this account yet.</p>
+              <EmptyState
+                locale={locale}
+                title="Nothing from this account yet"
+                hint="Story updates and department records you publish appear here. Empty means you have not filed anything on this desk."
+              />
             )}
           </div>
         </section>
