@@ -73,6 +73,7 @@ export function PrimaryNav({ locale, trackerHref }: { locale: Locale; trackerHre
           <Link className="nav-link" href={localePath(locale, "/features")}>{t(locale, "nav.features")}</Link>
           <Link className="nav-link" href={localePath(locale, "/education")}>Education</Link>
           <Link className="nav-link" href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
+          <Link className="nav-link" href={localePath(locale, "/cart")}>Cart</Link>
           <Link className="nav-link" href={localePath(locale, "/plans")}>Plans</Link>
           {sections.filter((section) => !["news", "map", "business", "marketplace", "jobs"].includes(section.slug)).map((section) => (
             <Link key={section.slug} className="nav-link" href={localePath(locale, `/${section.slug}`)}>{t(locale, section.titleKey)}</Link>
