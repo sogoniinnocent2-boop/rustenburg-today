@@ -1,0 +1,13 @@
+{
+  "status": "skipped",
+  "checkedAt": "2026-12-04T07:07:01.755Z",
+  "reason": "PORT env unset — browser E2E blocked without local server or staging URL",
+  "blocker": "evidence/wave1-staging/BLOCKED.md + staging README (empty volume + vars)",
+  "serviceLevelCovered": [
+    "tests/journey.test.ts",
+    "tests/property-viewing.test.ts",
+    "tests/campaign-unpaid.test.ts",
+    "tests/browser-journey-local.test.ts"
+  ],
+  "startedServer": false
+}

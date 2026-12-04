@@ -19,7 +19,9 @@
 | 32 desks (department assignments) | **PASS** (unit matrix) | `tests/department-matrix-32.test.ts` — each of 32 manageable desks assign-only `canPublishSection` + revoke; one news publish. Admin smoke: `tests/admin-publish-workflow.test.ts`. Catalog kinds remain **80** in `tests/desks.test.ts` | Do not confuse catalog (80) with department assignment matrix (32) |
 | Staging (Railway) | **PARTIAL** | Empty env created: id `b659510c-7cdd-4d72-8b9b-e140b06984c1` — `evidence/wave1-staging/README.md`. CLI relinked to **production** | Owner: new empty volume (never production volume), staging vars, deploy service — see README / `BLOCKED.md` |
 | Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
-| Browser E2E | **PARTIAL** | Read-only prod GETs in `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` (**verdict PARTIAL**). Server function smoke: `tests/integration-routes.test.ts` **PASS** | Full authenticated browser E2E on staging after volume/vars; not claimed here |
+| Browser E2E | **SKIPPED** (no staging URL) / **PARTIAL** (prod smoke) | Script: `scripts/wave1-auth-journey.mjs` writes `evidence/wave1-staging/browser-e2e-status.json` (`skipped` when `PORT` unset; unauth GETs when local `PORT` set — never starts Next). Service journey: `tests/browser-journey-local.test.ts`. Prod read-only: `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` | Authenticated browser E2E blocked until staging volume/vars + URL; unit/service pass ≠ browser PASS |
+| Property viewing / agent enquiry | **PASS** (unit) | `tests/property-viewing.test.ts` — slug page form wiring (`propertyVisitAction`, Request a viewing); published listing → `requestViewing` `requested`; stay request path | Browser viewing E2E on staging |
+| Advertising create → unpaid → Paystack CTA | **PASS** (unit) | `tests/campaign-unpaid.test.ts` — `createCampaign` → `payment_status=unpaid` + `listAdvertiserCampaigns`; account tab wires `PaystackPayForm` `referenceType=campaign` | Live/sandbox charge not proven this wave |
 | OAuth | **PASS** (unit honesty) / **BLOCKED** (live) | `tests/oauth.test.ts` — providers stay closed without credentials | Configure Google/Facebook/Apple apps; live link proof |
 | Live payments | **BLOCKED** | Provider status unit tests require keys + `sandbox`/`live` mode; production honesty historically “payments disabled” | Owner enables sandbox/live Paystack deliberately; no live charge this wave |
 | Content | **PARTIAL** | Platform shell routes live; public-launch smoke noted empty official/news gaps; wave1 education/my/cart not on prod yet | Editorial fill; staging publish rehearsal; deploy wave1 surfaces |
@@ -33,6 +35,9 @@
 | `BACKUP_OFFSITE_DIR` | UNSET → BLOCKED for offsite |
 | Integration routes test (`ensureReady`) | PASS (3/3) |
 | Browser/public smoke | PARTIAL (health/home/plans OK; education/my/cart not on production) |
+| Auth journey (`wave1-auth-journey.mjs` / `browser-e2e-status.json`) | SKIPPED without `PORT` or staging URL; service journey covered in unit tests |
+| Property viewing request | PASS (unit + slug form inventory) |
+| Campaign unpaid + Paystack CTA wiring | PASS (unit) |
 
 ## Payout settlement note (honest) — remains for REAL Paystack Transfer
 
