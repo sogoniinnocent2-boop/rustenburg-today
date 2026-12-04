@@ -68,7 +68,9 @@ export default async function SubmitCentrePage({
           <article key={item.key} className="glass-card flex flex-col gap-3 p-4">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-serif text-xl">{item.title}</h3>
-              <StatusPill tone={item.allowed ? "accent" : "warn"}>{item.allowed ? "Ready" : "Role needed"}</StatusPill>
+              <StatusPill tone={item.allowed ? "accent" : "warn"}>
+                {item.allowed ? "Ready" : user ? "Role needed" : "Sign in"}
+              </StatusPill>
             </div>
             <p className="text-sm text-muted">{item.summary}</p>
             {item.allowed ? (
