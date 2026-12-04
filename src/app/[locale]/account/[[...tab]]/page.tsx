@@ -422,6 +422,8 @@ function SellerStatement({ locale, userId }: { locale: string; userId: string })
           <p className="text-sm">
             On file: {bank.account_name} · {bank.bank_name}
             {bank.bank_code ? ` · code ${bank.bank_code}` : ""} · ****{bank.account_last4}
+            {" · "}
+            {bank.kyc_status === "reviewed_offline" ? "reviewed offline for EFT" : "unverified (seller-entered only)"}
           </p>
         ) : (
           <p className="text-sm">No bank profile on file yet.</p>

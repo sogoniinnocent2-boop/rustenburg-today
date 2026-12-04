@@ -52,7 +52,7 @@
 Obligation rows and `paid_offline` are **not** provider payouts. Still required before claiming automatic bank settlement:
 
 1. **Paystack Transfer (or similar)** — create recipient (bank / subaccount), initiate transfer for owed nets, persist provider transfer id + webhook status.  
-2. **Beneficiary bank details** — **partially done:** `payout_bank_profiles` (**0034**) stores account name/bank/code/number for offline EFT + admin last4 summary. Still missing: KYC verification flag, Paystack recipient id, and refusal to Transfer without verified profile.  
+2. **Beneficiary bank details** — **partially done:** `payout_bank_profiles` (**0034**) + offline review flag **0035** (`unverified` / `reviewed_offline`; seller edits reset). Still missing: Paystack recipient id, provider KYC, and refusal to Transfer without verified profile.  
 3. **Status model** — e.g. `transfer_pending` / `transfer_success` / `transfer_failed` distinct from manual `paid_offline`; never auto-flip to paid without provider confirmation.  
 4. **Idempotency & reconciliation** — one transfer per obligation (or batched settlement run), admin retry, financeSnapshot totals for in-flight transfers.  
 5. **Ops cutover** — live `payment_mode`, Paystack Transfer enablement on the merchant, balance funding, then deliberate move off offline EFT + `markPayoutObligationPaidOffline`.

@@ -26,7 +26,7 @@ import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, react
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
-import { initializePaystackPayment, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, upsertPayoutBankProfile, type PaymentReferenceType } from "./payments";
+import { initializePaystackPayment, markPayoutBankReviewedOffline, markPayoutObligationPaidOffline, processTicketRefundOffline, resolvePayable, upsertPayoutBankProfile, type PaymentReferenceType } from "./payments";
 import { attemptChallenge, codingChallengeSet, createHomework, decideTutorBooking, gradeCodingChallenge, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
@@ -1416,6 +1416,8 @@ export async function planAction(form: FormData): Promise<void> {
       });
     } else if (intent === "payout_offline") {
       markPayoutObligationPaidOffline(user, text(form, "id"), text(form, "notes") || null);
+    } else if (intent === "payout_bank_review") {
+      markPayoutBankReviewedOffline(user, text(form, "userId"), text(form, "notes") || null);
     } else if (intent === "ticket_refund_offline") {
       processTicketRefundOffline(user, text(form, "code"), text(form, "notes") || "");
     } else if (intent === "upsert") {

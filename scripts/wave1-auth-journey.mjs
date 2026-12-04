@@ -12,7 +12,8 @@ import path from "node:path";
 
 const OUT = path.resolve("evidence/wave1-staging/browser-e2e-status.json");
 const PORT = String(process.env.PORT || "").trim();
-const TIMEOUT_MS = Number(process.env.WAVE1_JOURNEY_TIMEOUT_MS || 4000);
+// Cold Next compiles often exceed 4s on first hits; warm local runs are ~0.5–1s.
+const TIMEOUT_MS = Number(process.env.WAVE1_JOURNEY_TIMEOUT_MS || 20000);
 
 const ROUTES = [
   "/api/v1/health",

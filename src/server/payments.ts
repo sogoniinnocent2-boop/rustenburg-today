@@ -179,11 +179,15 @@ export function listBeneficiaryPayoutObligations(userId: string): SellerPayoutOb
   return listMyPayoutObligations(userId);
 }
 
+/** unverified = seller-entered only; reviewed_offline = admin checked for EFT — never Paystack KYC. */
+export type PayoutBankKycStatus = "unverified" | "reviewed_offline";
+
 export type PayoutBankProfilePublic = {
   account_name: string;
   bank_name: string;
   bank_code: string | null;
   account_last4: string;
+  kyc_status: PayoutBankKycStatus;
   updated_at: string;
   /** True when a profile row exists — not a KYC or Paystack recipient claim. */
   on_file: true;
@@ -230,7 +234,7 @@ export function upsertPayoutBankProfile(
   if (existing) {
     run(
       `UPDATE payout_bank_profiles
-       SET account_name = ?, bank_name = ?, bank_code = ?, account_number = ?, account_last4 = ?, updated_at = ?
+       SET account_name = ?, bank_name = ?, bank_code = ?, account_number = ?, account_last4 = ?, kyc_status = 'unverified', updated_at = ?
        WHERE user_id = ?`,
       accountName,
       bankName,
@@ -243,8 +247,8 @@ export function upsertPayoutBankProfile(
   } else {
     run(
       `INSERT INTO payout_bank_profiles
-        (user_id, account_name, bank_name, bank_code, account_number, account_last4, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        (user_id, account_name, bank_name, bank_code, account_number, account_last4, kyc_status, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'unverified', ?, ?)`,
       user.id,
       accountName,
       bankName,
@@ -259,6 +263,7 @@ export function upsertPayoutBankProfile(
     bank_name: bankName,
     bank_code: bankCode,
     account_last4: last4,
+    kyc_status: "unverified",
   });
   return {
     on_file: true,
@@ -267,8 +272,32 @@ export function upsertPayoutBankProfile(
     bank_code: bankCode,
     account_number: accountNumber,
     account_last4: last4,
+    kyc_status: "unverified",
     updated_at: stamp,
   };
+}
+
+function mapBankRow(row: {
+  account_name: string;
+  bank_name: string;
+  bank_code: string | null;
+  account_last4: string;
+  kyc_status: string;
+  updated_at: string;
+  account_number?: string;
+}): PayoutBankProfileOwner | PayoutBankProfilePublic {
+  const kyc: PayoutBankKycStatus = row.kyc_status === "reviewed_offline" ? "reviewed_offline" : "unverified";
+  const base: PayoutBankProfilePublic = {
+    on_file: true,
+    account_name: row.account_name,
+    bank_name: row.bank_name,
+    bank_code: row.bank_code,
+    account_last4: row.account_last4,
+    kyc_status: kyc,
+    updated_at: row.updated_at,
+  };
+  if (typeof row.account_number === "string") return { ...base, account_number: row.account_number };
+  return base;
 }
 
 /** Owner view of their payout bank profile (full account number). */
@@ -281,14 +310,15 @@ export function getMyPayoutBankProfile(userId: string): PayoutBankProfileOwner |
     bank_code: string | null;
     account_number: string;
     account_last4: string;
+    kyc_status: string;
     updated_at: string;
   }>(
-    `SELECT account_name, bank_name, bank_code, account_number, account_last4, updated_at
+    `SELECT account_name, bank_name, bank_code, account_number, account_last4, COALESCE(kyc_status, 'unverified') as kyc_status, updated_at
      FROM payout_bank_profiles WHERE user_id = ?`,
     userId,
   );
   if (!row) return null;
-  return { on_file: true, ...row };
+  return mapBankRow(row) as PayoutBankProfileOwner;
 }
 
 /** Masked profile for admin payout desks — never invents KYC or Transfer readiness. */
@@ -300,14 +330,32 @@ export function getPayoutBankProfileSummary(userId: string): PayoutBankProfilePu
     bank_name: string;
     bank_code: string | null;
     account_last4: string;
+    kyc_status: string;
     updated_at: string;
   }>(
-    `SELECT account_name, bank_name, bank_code, account_last4, updated_at
+    `SELECT account_name, bank_name, bank_code, account_last4, COALESCE(kyc_status, 'unverified') as kyc_status, updated_at
      FROM payout_bank_profiles WHERE user_id = ?`,
     userId,
   );
   if (!row) return null;
-  return { on_file: true, ...row };
+  return mapBankRow(row) as PayoutBankProfilePublic;
+}
+
+/**
+ * Admin offline EFT review only. Does not create a Paystack recipient or claim provider KYC.
+ */
+export function markPayoutBankReviewedOffline(actor: SessionUser, beneficiaryUserId: string, notes?: string | null): void {
+  ensureReady();
+  if (!hasPermission(actor.id, "payments.reconcile") && !hasPermission(actor.id, "admin.access")) {
+    throw new AppError(403, "You do not have permission to do that");
+  }
+  const note = notes?.trim() || "";
+  if (!note) throw new AppError(400, "Add an audit note for the offline bank review");
+  const row = get<{ user_id: string }>("SELECT user_id FROM payout_bank_profiles WHERE user_id = ?", beneficiaryUserId);
+  if (!row) throw new AppError(404, "No payout bank profile on file for this beneficiary");
+  const stamp = new Date().toISOString();
+  run("UPDATE payout_bank_profiles SET kyc_status = 'reviewed_offline', updated_at = ? WHERE user_id = ?", stamp, beneficiaryUserId);
+  audit(actor.id, "payout_bank.reviewed_offline", "payout_bank_profile", beneficiaryUserId, { notes: note, at: stamp });
 }
 
 /** Admin offline EFT helper — full account number only for payments.reconcile / admin.access. */

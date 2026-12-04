@@ -118,6 +118,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyPayoutObligations(db);
   applyCodingChallengeQuestions(db);
   applyPayoutBankProfiles(db);
+  applyPayoutBankKycStatus(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -569,6 +570,17 @@ function applyPayoutBankProfiles(db: DatabaseSync): void {
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0034_payout_bank_profiles",
+    new Date().toISOString(),
+  );
+}
+
+/** Offline review flag only — not Paystack KYC and not a Transfer recipient claim. */
+function applyPayoutBankKycStatus(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0035_payout_bank_kyc_status")) return;
+  addColumn(db, "payout_bank_profiles", "kyc_status", "TEXT NOT NULL DEFAULT 'unverified'");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0035_payout_bank_kyc_status",
     new Date().toISOString(),
   );
 }

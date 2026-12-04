@@ -19,6 +19,7 @@ import {
   listMyPayoutObligations,
   listMyPayoutObligationsCsv,
   listOwedPayoutObligations,
+  markPayoutBankReviewedOffline,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
   upsertPayoutBankProfile,
@@ -423,4 +424,25 @@ test("payout bank profile captures offline settlement details without claiming T
     () => upsertPayoutBankProfile(seller, { accountName: "X", bankName: "FNB", accountNumber: "12" }),
     (error: unknown) => error instanceof AppError && error.status === 400,
   );
+
+  assert.equal(getMyPayoutBankProfile(seller.id)?.kyc_status, "unverified");
+  assert.throws(
+    () => markPayoutBankReviewedOffline(buyer, seller.id, "nope"),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+  assert.throws(
+    () => markPayoutBankReviewedOffline(admin, seller.id, "  "),
+    (error: unknown) => error instanceof AppError && error.status === 400,
+  );
+  markPayoutBankReviewedOffline(admin, seller.id, "Matched ID to account name offline");
+  assert.equal(getPayoutBankProfileSummary(seller.id)?.kyc_status, "reviewed_offline");
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0035_payout_bank_kyc_status"));
+  // Seller edits reset review — never invent lasting KYC.
+  upsertPayoutBankProfile(seller, {
+    accountName: "Seller Trading CC",
+    bankName: "FNB",
+    accountNumber: "6201234567",
+    bankCode: "250655",
+  });
+  assert.equal(getMyPayoutBankProfile(seller.id)?.kyc_status, "unverified");
 });

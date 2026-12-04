@@ -275,9 +275,19 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
               </p>
               <p className="text-muted">
                 {bank
-                  ? `Bank on file: ${bank.bank_name} · ${bank.account_name} · ****${bank.account_last4}${bank.bank_code ? ` · code ${bank.bank_code}` : ""} — offline EFT only; no Paystack Transfer`
+                  ? `Bank on file: ${bank.bank_name} · ${bank.account_name} · ****${bank.account_last4}${bank.bank_code ? ` · code ${bank.bank_code}` : ""} · ${bank.kyc_status === "reviewed_offline" ? "reviewed offline" : "unverified"} — offline EFT only; no Paystack Transfer`
                   : "No payout bank profile on file for this beneficiary — collect details before offline EFT"}
               </p>
+              {bank && bank.kyc_status !== "reviewed_offline" ? (
+                <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="intent" value="payout_bank_review" />
+                  <input type="hidden" name="return" value="/admin/finance" />
+                  <input type="hidden" name="userId" value={row.beneficiary_user_id} />
+                  <input name="notes" placeholder="Bank review note (required)" required className={control} />
+                  <button className={button}>Mark bank reviewed offline</button>
+                </form>
+              ) : null}
               <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
                 <HiddenLocale locale={locale} />
                 <input type="hidden" name="intent" value="payout_offline" />
