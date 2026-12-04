@@ -98,6 +98,7 @@ test("financeSnapshot returns zeros for an empty ledger and requires admin.acces
   assert.deepEqual(snap.expiringSubscriptions, []);
   assert.equal(snap.marketplaceCommissionBps, 0);
   assert.equal(snap.ticketServiceFeeBps, 0);
+  assert.deepEqual(snap.subscriptionsByPlan, []);
   assert.match(snap.marketplaceCommissionNote, /owed payout obligations/i);
   const analytics = analyticsSnapshot(admin);
   assert.equal(analytics.available, true);

@@ -431,6 +431,20 @@ async function FinanceDesk({ locale }: { locale: string }) {
       <section className="glass-card space-y-3 p-4 text-sm">
         <h2 className="font-serif text-2xl">Package management</h2>
         <p className="text-muted">Set listed prices and upsert plan packages with entitlements JSON. Requires admin.access.</p>
+        <div className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+          <p className="font-semibold">Live subscription counts by plan</p>
+          {finance.subscriptionsByPlan.length ? (
+            <ul className="mt-2 space-y-1">
+              {finance.subscriptionsByPlan.map((row) => (
+                <li key={`${row.plan_code}-${row.status}`}>
+                  {row.plan_code} · {row.name} · {row.audience} · {row.status}: {row.count}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-muted">0 active, unpaid, or preview subscriptions.</p>
+          )}
+        </div>
         <form action={planAction} className="grid max-w-xl gap-2">
           <HiddenLocale locale={locale} />
           <input type="hidden" name="intent" value="price" />

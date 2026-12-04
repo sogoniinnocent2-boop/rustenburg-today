@@ -24,7 +24,8 @@
 | Event approval (organiser → admin) | **PASS** (unit) | `tests/admin-publish-workflow.test.ts` — organiser `createEvent` → `pending` (absent from `listEvents`) → admin `publishEvent` → `published` + public list. Staging path also in `tests/admin-workflow-staging.test.ts` | Browser E2E on staging |
 | Community volunteer opportunities | **PASS** (UI link) | Community nav + support section link to `/jobs?kind=volunteer` (filter already on jobs page; no fake listings) | Content fill when organisers publish volunteer jobs |
 | Reading club / study circle desks | **PASS** (empty CTA) | Desk kinds `reading` + `circle` exist; empty states now CTA to `#desk-add` / sign-in only — no invented content | Hosts publish real desk rows |
-| Staging (Railway) | **PARTIAL** | Empty env created: id `b659510c-7cdd-4d72-8b9b-e140b06984c1` — `evidence/wave1-staging/README.md` now lists exact `railway volume add … -m /data` + `variable set DATA_DIR=/data SEED_DEMO=false SESSION_SECRET=<new>` for staging env/service ids. CLI relinked to **production** | Owner: run volume add (never production volume), set vars, deploy service — see README / `BLOCKED.md` |
+| Staging (Railway) | **PARTIAL** | Empty env `b659510c-…` exists. Probe `evidence/wave1-staging/staging-probe-2026-12-04.json`: **no** staging service instance, **no** volumes (`volume list` → `[]`). CLI 5.75 uses linked env for volumes; relinked to **production** after probe | Owner: create staging service instance (no prod volume), then `volume add -m /data`, set vars, deploy wave1 — see README / `BLOCKED.md` |
+| Admin package counts | **PASS** (unit) | `financeSnapshot.subscriptionsByPlan` + finance Package management UI list active/unpaid/preview counts by plan | Staging admin UI E2E |
 | Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
 | Browser E2E | **SKIPPED** (no staging URL) / **PARTIAL** (prod smoke) | Script: `scripts/wave1-auth-journey.mjs` writes `evidence/wave1-staging/browser-e2e-status.json` (`skipped` when `PORT` unset; unauth GETs when local `PORT` set — never starts Next). Service journey: `tests/browser-journey-local.test.ts`. Prod read-only: `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` | Authenticated browser E2E blocked until staging volume/vars + URL; unit/service pass ≠ browser PASS |
 | Property viewing / agent enquiry | **PASS** (unit) | `tests/property-viewing.test.ts` — slug page form wiring (`propertyVisitAction`, Request a viewing); published listing → `requestViewing` `requested`; stay request path | Browser viewing E2E on staging |
@@ -60,7 +61,7 @@ Until those land, UI and admin copy must keep saying bank transfer is **offline*
 
 ## Blocker list (owner)
 
-1. **Staging usable deploy** — attach **new empty** volume + staging-only secrets; never bind `rustenburg-today-volume`.
+1. **Staging usable deploy** — create staging **service instance** first (env alone is empty), then attach **new empty** volume + staging-only secrets; never bind `rustenburg-today-volume`.
 2. **`BACKUP_OFFSITE_DIR`** — configure durable offsite path and verify scheduled backup lands there.
 3. **Live / sandbox payments** — explicit Paystack enablement (not done this wave).
 4. **OAuth apps** — credentials + live link proof.

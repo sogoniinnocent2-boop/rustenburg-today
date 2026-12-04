@@ -26,7 +26,23 @@ BACKUP_OFFSITE_DIR=D:\rt-offsite-backups
 | Field | Value |
 | --- | --- |
 | Empty Railway env `staging` | **Created** — id `b659510c-7cdd-4d72-8b9b-e140b06984c1` |
+| Staging **service instance** | **MISSING** — `serviceInstances.edges: []` (probe 2026-12-04; see `staging-probe-2026-12-04.json`) |
+| Staging volumes | **NONE** — `railway volume list --json` → `{ "volumes": [] }` while linked to staging |
 | Empty volume + vars + deploy | **Not done** — see `README.md` |
 | Owner | Project owner / Railway admin |
 
 **Do not** attach `rustenburg-today-volume` (production) to staging.
+
+### Probe note (Railway CLI 5.75)
+
+`volume list` / `volume add` no longer take `-p/-e/-s`; they use the **linked** environment. Sequence:
+
+```text
+railway environment link staging
+railway volume list --json
+# after a staging service instance exists:
+railway volume add -m /data --json
+railway environment link production
+```
+
+Volume add is **blocked** until a staging service instance exists (env alone is not enough).

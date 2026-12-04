@@ -28,30 +28,21 @@ Production environment id (for contrast only): `37ace515-d637-4b3c-aed6-640aac8a
 
 ## Owner next steps (required before staging is usable)
 
+### 0. Create a **staging service instance** (required first)
+
+Probe `2026-12-04` (`staging-probe-2026-12-04.json`): staging env exists, but `serviceInstances` and `volumeInstances` are both **empty**. Railway CLI 5.75 `volume add` uses the **linked** environment and needs a service instance in staging.
+
+In the Railway dashboard (or CLI deploy targeting staging), add/deploy the `rustenburg-today` service into **staging** **without** cloning the production volume binding. Then continue.
+
 ### 1. Attach a **new empty** volume at `/data` (staging env only)
 
-Deploy / ensure the `rustenburg-today` service exists in the **staging** environment **without** cloning production volume bindings. Then create a **new** volume mounted at `/data`:
-
 ```text
-railway volume add ^
-  -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 ^
-  -e b659510c-7cdd-4d72-8b9b-e140b06984c1 ^
-  -s 6bcf2c6e-6bfa-43cc-b7fc-0f5b1e3d4029 ^
-  -m /data ^
-  --json
+railway environment link staging
+railway volume add -m /data --json
+railway volume list --json
 ```
 
-Bash / PowerShell one-liner equivalent:
-
-```text
-railway volume add -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 -e b659510c-7cdd-4d72-8b9b-e140b06984c1 -s 6bcf2c6e-6bfa-43cc-b7fc-0f5b1e3d4029 -m /data --json
-```
-
-Verify staging volumes (must **not** list `rustenburg-today-volume`):
-
-```text
-railway volume list -p 0ef0c480-c15e-41f3-8bc7-c9c0222070d8 -e b659510c-7cdd-4d72-8b9b-e140b06984c1 --json
-```
+Verify staging volumes (must **not** list `rustenburg-today-volume`).
 
 Optional rename after create (use the new volume id from `volume add` JSON — never the production volume id):
 

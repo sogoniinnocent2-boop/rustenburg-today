@@ -22,6 +22,8 @@ export type FinanceSnapshot = {
     processed: { count: number; cents: number };
   };
   subscriptionsByAudienceStatus: Array<{ audience: string; status: string; count: number }>;
+  /** Active/unpaid/preview counts per plan code for package management. */
+  subscriptionsByPlan: Array<{ plan_code: string; name: string; audience: string; status: string; count: number }>;
   unpaidOrders: number;
   unpaidTicketOrders: number;
   /** Ticket holds released after the 15-minute unpaid window (payment_status = expired). */
@@ -98,6 +100,17 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
       )
     : [];
 
+  const subscriptionsByPlan = tableExists("business_subscriptions")
+    ? all<{ plan_code: string; name: string; audience: string; status: string; count: number }>(
+        `SELECT s.plan_code, p.name, COALESCE(p.audience, 'business') as audience, s.status, COUNT(*) as count
+         FROM business_subscriptions s
+         JOIN commercial_plans p ON p.code = s.plan_code
+         WHERE s.status IN ('active', 'unpaid', 'preview')
+         GROUP BY s.plan_code, p.name, COALESCE(p.audience, 'business'), s.status
+         ORDER BY audience, p.name, s.status`,
+      )
+    : [];
+
   const unpaidOrders = tableExists("marketplace_orders")
     ? countSql("SELECT COUNT(*) as c FROM marketplace_orders WHERE payment_status = 'unpaid'")
     : 0;
@@ -142,6 +155,7 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
       processed: { count: Number(refundProcessed?.count ?? 0), cents: Number(refundProcessed?.cents ?? 0) },
     },
     subscriptionsByAudienceStatus,
+    subscriptionsByPlan,
     unpaidOrders,
     unpaidTicketOrders,
     abandonedTicketHolds,
