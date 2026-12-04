@@ -1,5 +1,6 @@
 import { sections } from "@/lib/sections";
 import { modules, moduleKeyForSection } from "./city";
+import { coverageBySection } from "./departments";
 import { get } from "./db";
 import { ensureReady } from "./init";
 import { getMainEditorialStory } from "./newsedition";
@@ -182,4 +183,43 @@ export function renderEditorialReadinessMarkdown(options?: {
     "",
   ];
   return lines.join("\n");
+}
+
+export type PlatformReadiness = {
+  hero: ReturnType<typeof editorialHeroStatus>;
+  sections: SectionInventoryRow[];
+  withContent: number;
+  empty: number;
+  drafts: number;
+  desksUnassigned: Array<{ section_slug: string; editors: number }>;
+  featuredBusiness: boolean;
+  upcomingEvents: number;
+  publishedNotices: number;
+  liveOffers: number;
+};
+
+/** Live ops snapshot for Admin → Readiness — counts only, never invents content. */
+export function platformReadiness(): PlatformReadiness {
+  ensureReady();
+  const inventory = publicSectionInventory();
+  const coverage = coverageBySection();
+  const now = new Date().toISOString();
+  return {
+    hero: editorialHeroStatus(),
+    sections: inventory,
+    withContent: inventory.filter((row) => row.status === "has_content").length,
+    empty: inventory.filter((row) => row.status === "empty").length,
+    drafts: count("SELECT COUNT(*) as c FROM articles WHERE status = 'draft' AND deleted_at IS NULL"),
+    desksUnassigned: coverage.filter((row) => row.editors === 0),
+    featuredBusiness: count("SELECT COUNT(*) as c FROM businesses WHERE status = 'published' AND deleted_at IS NULL AND featured = 1") > 0,
+    upcomingEvents: count("SELECT COUNT(*) as c FROM events WHERE status = 'published' AND deleted_at IS NULL AND start_at >= ?", now),
+    publishedNotices: count(
+      "SELECT COUNT(*) as c FROM public_notices WHERE status = 'published' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at >= ?)",
+      now,
+    ),
+    liveOffers: count(
+      "SELECT COUNT(*) as c FROM deals WHERE status = 'published' AND deleted_at IS NULL AND (ends_at IS NULL OR ends_at >= ?)",
+      now,
+    ),
+  };
 }

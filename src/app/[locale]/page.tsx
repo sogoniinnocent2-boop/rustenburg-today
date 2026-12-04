@@ -278,6 +278,109 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
+      <section className="home-pad section-stage home-city-pulse reveal">
+        <SectionHeading
+          kicker={t(locale, "home.cityPulseKicker")}
+          title={t(locale, "home.cityPulseTitle")}
+          summary={t(locale, "home.cityPulseNote")}
+          className="home-section-head"
+        />
+        <div className="home-pulse-grid">
+          <article className="home-pulse-card home-pulse-business lift">
+            <p className="home-pulse-kicker">{t(locale, "hub.week")}</p>
+            {city.businessOfWeek ? (
+              <>
+                <h3>
+                  <Link href={localePath(locale, `/business/${city.businessOfWeek.slug}`)}>{String(city.businessOfWeek.name)}</Link>
+                </h3>
+                <p>{String(city.businessOfWeek.description || "").slice(0, 160)}{String(city.businessOfWeek.description || "").length > 160 ? "…" : ""}</p>
+                <p className="home-pulse-meta">
+                  {city.businessOfWeek.verification_status === "verified" ? t(locale, "home.verifiedBusiness") : t(locale, "home.listedBusiness")}
+                </p>
+              </>
+            ) : (
+              <EmptyState
+                locale={locale}
+                className="home-spotlight-empty-state"
+                title={t(locale, "home.noBusinessWeek")}
+                hint={t(locale, "home.noBusinessWeekHint")}
+                createHref="/business"
+                createLabel={t(locale, "dept.business")}
+              />
+            )}
+          </article>
+
+          <article className="home-pulse-card lift">
+            <div className="home-pulse-head">
+              <h3>{t(locale, "home.upcomingEvents")}</h3>
+              <Link href={localePath(locale, "/calendar")}>{t(locale, "home.openCalendar")}</Link>
+            </div>
+            {city.events.length ? (
+              <ul className="home-spotlight-list">
+                {city.events.slice(0, 4).map((event) => (
+                  <li key={String(event.id)}>
+                    <Link href={localePath(locale, `/events/${event.slug}`)}>{String(event.title)}</Link>
+                    <p>{[event.venue, String(event.start_at || "").slice(0, 16).replace("T", " ")].filter(Boolean).join(" · ")}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="home-spotlight-empty is-light">
+                <p>{t(locale, "home.noEvents")}</p>
+                <Link href={localePath(locale, "/weekend")}>{t(locale, "home.openWeekend")}</Link>
+              </div>
+            )}
+          </article>
+
+          <article className="home-pulse-card lift">
+            <div className="home-pulse-head">
+              <h3>{t(locale, "dept.notices")}</h3>
+              <Link href={localePath(locale, "/notices")}>{t(locale, "home.openNotices")}</Link>
+            </div>
+            {city.notices.length ? (
+              <ul className="home-spotlight-list">
+                {city.notices.map((notice) => (
+                  <li key={String(notice.id)}>
+                    <Link href={localePath(locale, `/notices/${notice.id}`)}>{String(notice.title)}</Link>
+                    <p>{String(notice.notice_type || "")}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="home-spotlight-empty is-light">
+                <p>{t(locale, "home.noNotices")}</p>
+                <Link href={localePath(locale, "/notices/new")}>{t(locale, "home.publishNotice")}</Link>
+              </div>
+            )}
+          </article>
+
+          <article className="home-pulse-card lift">
+            <div className="home-pulse-head">
+              <h3>{t(locale, "home.localOffers")}</h3>
+              <Link href={localePath(locale, "/deals")}>{t(locale, "home.openOffers")}</Link>
+            </div>
+            {city.deals.length ? (
+              <ul className="home-spotlight-list">
+                {city.deals.map((deal) => (
+                  <li key={String(deal.id)}>
+                    <Link href={localePath(locale, `/deals/${deal.id}`)}>{String(deal.title)}</Link>
+                    <p>
+                      {typeof deal.price_cents === "number" ? formatMoney(deal.price_cents) : ""}
+                      {deal.ends_at ? ` · ends ${String(deal.ends_at).slice(0, 10)}` : ""}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="home-spotlight-empty is-light">
+                <p>{t(locale, "home.noOffers")}</p>
+                <Link href={localePath(locale, "/opportunities")}>{t(locale, "home.openOpportunities")}</Link>
+              </div>
+            )}
+          </article>
+        </div>
+      </section>
+
       <section className="home-surface reveal">
         <div>
           <SectionHeading title={t(locale, "home.inView")} summary={t(locale, "home.inViewNote")} className="home-section-head" titleClassName="text-4xl" />

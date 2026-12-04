@@ -36,7 +36,10 @@ export function cityDiscovery(locationId?: string | null): Discovery {
        ORDER BY a.published_at DESC LIMIT 3`,
     ),
     businesses,
-    businessOfWeek: get<Record<string, unknown>>("SELECT id, name, slug, description, verification_status FROM businesses WHERE status = 'published' AND deleted_at IS NULL AND featured = 1 ORDER BY updated_at DESC LIMIT 1") || businesses[0] || null,
+    // Featured only — never promote a random listing as “Business of the week”.
+    businessOfWeek: get<Record<string, unknown>>(
+      "SELECT id, name, slug, description, verification_status FROM businesses WHERE status = 'published' AND deleted_at IS NULL AND featured = 1 ORDER BY updated_at DESC LIMIT 1",
+    ) || null,
     events: all(`SELECT id, title, slug, description, venue, start_at FROM events WHERE status = 'published' AND deleted_at IS NULL AND start_at >= ?${scopeSql("location_id", locationId)} ORDER BY start_at LIMIT 4`, now.toISOString(), ...scopeParams(locationId)),
     today: all(`SELECT id, title, slug, venue, start_at FROM events WHERE status = 'published' AND deleted_at IS NULL AND start_at >= ? AND start_at < ?${scopeSql("location_id", locationId)} ORDER BY start_at`, start.toISOString(), end.toISOString(), ...scopeParams(locationId)),
     properties: all(`SELECT id, title, listing_type, property_type, price_cents, area_label, verification_status, featured FROM properties WHERE status = 'published' AND deleted_at IS NULL${scopeSql("location_id", locationId)} ORDER BY featured DESC, updated_at DESC LIMIT 4`, ...scopeParams(locationId)),

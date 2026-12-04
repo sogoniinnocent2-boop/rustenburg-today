@@ -25,9 +25,10 @@ import {
   payoutBalanceSummary,
   reconcilePayoutObligation,
 } from "@/server/payments";
+import { platformReadiness } from "@/server/editorial-readiness";
 import { currentUser } from "@/server/session";
 
-export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
+export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments", "readiness"];
 
 export const adminDeskLinks = [
   ["cms", "Content"],
@@ -47,6 +48,7 @@ export const adminDeskLinks = [
   ["homepage", "Homepage"],
   ["weather", "Weather note"],
   ["departments", "Departments"],
+  ["readiness", "Readiness"],
 ];
 
 export async function CityAdmin({
@@ -90,6 +92,72 @@ export async function CityAdmin({
       {active === "homepage" ? <HomeBlocks locale={locale} /> : null}
       {active === "weather" ? <WeatherForm locale={locale} /> : null}
       {active === "departments" ? <DepartmentsDesk locale={locale} /> : null}
+      {active === "readiness" ? <ReadinessDesk locale={locale} /> : null}
+    </div>
+  );
+}
+
+function ReadinessDesk({ locale }: { locale: string }) {
+  const snap = platformReadiness();
+  const empty = snap.sections.filter((row) => row.status === "empty");
+  const filled = snap.sections.filter((row) => row.status === "has_content");
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        title="Platform readiness"
+        summary="Live SQLite inventory — empty means empty. Use this desk to prioritise real publishing and staffing."
+      />
+      <div className="flex flex-wrap gap-2">
+        <StatusPill tone={snap.hero.hasLiveMainEditorial ? "brand" : "warn"}>{snap.hero.hasLiveMainEditorial ? "Main editorial live" : "Main editorial empty"}</StatusPill>
+        <StatusPill tone={snap.withContent ? "accent" : "warn"}>{snap.withContent} sections with content</StatusPill>
+        <StatusPill tone={snap.empty ? "warn" : "brand"}>{snap.empty} sections empty</StatusPill>
+        <StatusPill tone={snap.desksUnassigned.length ? "warn" : "brand"}>{snap.desksUnassigned.length} desks unstaffed</StatusPill>
+      </div>
+      <div className="grid gap-3 md:grid-cols-4 text-sm">
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Drafts</span><span className="font-serif text-3xl">{snap.drafts}</span></p>
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Upcoming events</span><span className="font-serif text-3xl">{snap.upcomingEvents}</span></p>
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Public notices</span><span className="font-serif text-3xl">{snap.publishedNotices}</span></p>
+        <p className="glass-card p-4"><span className="block text-xs uppercase tracking-wide text-muted">Live offers</span><span className="font-serif text-3xl">{snap.liveOffers}</span></p>
+      </div>
+      {snap.hero.headline ? <p className="text-sm">Featured story: <strong>{snap.hero.headline}</strong></p> : <p className="text-sm text-muted">Set a Main Editorial story under Admin → Main story when an original is ready.</p>}
+      <p className="text-sm">
+        Featured business of the week: {snap.featuredBusiness ? "yes (featured=1)" : "none — feature a published business deliberately; random listings are not auto-promoted."}
+      </p>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="glass-card p-4">
+          <h3 className="font-serif text-2xl">Empty public sections</h3>
+          <ul className="mt-3 space-y-1 text-sm">
+            {empty.length ? empty.map((row) => (
+              <li key={row.slug}>
+                <a className="font-semibold" href={`/${locale}/${row.slug}`}>/{row.slug}</a>
+                <span className="text-muted"> — {row.source}</span>
+              </li>
+            )) : <li className="text-muted">Every surveyed section has published content.</li>}
+          </ul>
+        </section>
+        <section className="glass-card p-4">
+          <h3 className="font-serif text-2xl">Desks without staff</h3>
+          <ul className="mt-3 space-y-1 text-sm">
+            {snap.desksUnassigned.length ? snap.desksUnassigned.map((row) => (
+              <li key={row.section_slug}>
+                <a className="font-semibold" href={`/${locale}/admin/departments`}>{deskLabel(locale, row.section_slug)}</a>
+                <span className="text-muted"> — 0 assignments</span>
+              </li>
+            )) : <li className="text-muted">Every manageable desk has at least one assignment.</li>}
+          </ul>
+        </section>
+      </div>
+      <section className="glass-card p-4">
+        <h3 className="font-serif text-2xl">Sections with content ({filled.length})</h3>
+        <ul className="mt-3 grid gap-1 text-sm md:grid-cols-2">
+          {filled.map((row) => (
+            <li key={row.slug}>
+              <a className="font-semibold" href={`/${locale}/${row.slug}`}>/{row.slug}</a>
+              <span className="text-muted"> — {row.publishedCount}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }

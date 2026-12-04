@@ -89,6 +89,8 @@ export const megaMenuGroups: MegaMenuGroup[] = [
     id: "opportunities",
     labelKey: "nav.opportunities",
     links: [
+      { href: "/opportunities", labelKey: "home.opportunities" },
+      { href: "/jobs", labelKey: "dept.jobs" },
       { href: "/learn", labelKey: "dept.learn" },
       { href: "/talent", labelKey: "dept.talent" },
       { href: "/creators", labelKey: "dept.creators" },
@@ -101,6 +103,8 @@ export const megaMenuGroups: MegaMenuGroup[] = [
     links: [
       { href: "/desks", labelKey: "nav.cityDesks" },
       { href: "/community", labelKey: "nav.posts" },
+      { href: "/calendar", labelKey: "dept.events" },
+      { href: "/weekend", labelKey: "home.openWeekend" },
       { href: "/safetrack", labelKey: "nav.safetrack" },
       { href: "/support", labelKey: "dept.support" },
       { href: "/voice", labelKey: "dept.voice" },
