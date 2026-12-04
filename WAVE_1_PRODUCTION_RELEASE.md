@@ -44,3 +44,27 @@ Unconfigured Google / Apple / Facebook buttons no longer render on public sign-i
 - Do **not** delete the Railway volume.
 - Do **not** invent live payment success.
 - After deploy, smoke: `/api/v1/health`, `/en`, `/en/my` (auth gate), `/en/education`, `/en/cart` (auth gate), `/en/auth/sign-in` (no OAuth config leak), `/en/admin` (auth gate).
+
+## Production verification (2026-12-04)
+
+| Item | Value |
+| --- | --- |
+| GitHub `main` | `1c72bc1` (merge of wave1) |
+| Tip commit | `88f4368` |
+| Railway deployment | `1847b3d6-50fa-421c-918c-90a856626679` **SUCCESS** |
+| Deploy method | `railway up` from local `main` (GitHub push alone did not ship the new image; `redeploy` only restarted the prior build) |
+| Evidence | `evidence/wave1-staging/prod-smoke-2026-12-04.json` |
+
+| Route | Result |
+| --- | --- |
+| `GET /api/v1/health` | **200** — `database: ok`, `users: 19`, `usersActive: 4` |
+| `GET /en` | **200** |
+| `GET /en/education` | **200** — Learn hub live |
+| `GET /en/my` | **307** → `/en/auth/sign-in?next=/my` |
+| `GET /en/cart` | **307** → `/en/auth/sign-in?next=/cart` |
+| `GET /en/auth/sign-in` | **200** — OAuth credential leak **absent** |
+| `GET /en/admin` | **307** → sign-in |
+| `GET /en/contact` | **200** |
+| `GET /en/plans` | **200** |
+| `GET /en/tickets` | **200** |
+| `GET /en/payments/return` | **200** |

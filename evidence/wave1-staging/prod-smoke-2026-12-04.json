@@ -1,0 +1,90 @@
+﻿[
+    {
+        "path":  "/api/v1/health",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  92
+    },
+    {
+        "path":  "/en",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  150363
+    },
+    {
+        "path":  "/en/education",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  true,
+        "bytes":  63493
+    },
+    {
+        "path":  "/en/my",
+        "status":  307,
+        "location":  "/en/auth/sign-in?next=/my",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  36967
+    },
+    {
+        "path":  "/en/cart",
+        "status":  307,
+        "location":  "/en/auth/sign-in?next=/cart",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  37009
+    },
+    {
+        "path":  "/en/auth/sign-in",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  58778
+    },
+    {
+        "path":  "/en/admin",
+        "status":  307,
+        "location":  "/en/auth/sign-in?next=/admin",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  12077
+    },
+    {
+        "path":  "/en/contact",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  58701
+    },
+    {
+        "path":  "/en/plans",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  61102
+    },
+    {
+        "path":  "/en/tickets",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  60551
+    },
+    {
+        "path":  "/en/payments/return",
+        "status":  200,
+        "location":  "",
+        "oauthLeak":  false,
+        "educationLooksLive":  null,
+        "bytes":  59635
+    }
+]
