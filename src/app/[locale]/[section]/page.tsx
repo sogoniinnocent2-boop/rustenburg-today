@@ -59,8 +59,14 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
   const division = divisionForSlug(section);
   const intro = <PageIntro locale={locale} kicker={division ? t(locale, division.labelKey) : t(locale, "department")} title={t(locale, meta.titleKey)} summary={t(locale, meta.summaryKey)} disclaimer={meta.disclaimerKey ? t(locale, meta.disclaimerKey) : undefined} />;
   if (query.error) return <div>{intro}<p role="alert">{query.error}</p></div>;
+  const surface = CATALOGUE_SECTIONS.has(section)
+    ? "surface-commerce"
+    : section === "news" || section === "briefing" || section === "notices"
+      ? "surface-news"
+      : "surface-dashboard";
+
   return (
-    <div>
+    <div className={`${surface} space-y-2 p-3 md:p-5`}>
       {intro}
       {query.notice === "held" ? <p className="mb-4 text-sm">Your report is waiting for review. It is not on the public feed.</p> : null}
       {query.notice === "draft" ? <p className="mb-4 text-sm">Saved as a draft. It is not on the public feed.</p> : null}
