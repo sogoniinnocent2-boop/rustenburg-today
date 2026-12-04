@@ -5,6 +5,7 @@ import { HiddenLocale, Money, Notice, PageIntro, button, control } from "@/compo
 import { cartAction } from "@/server/actions";
 import { listCart } from "@/server/commerce";
 import { currentUser } from "@/server/session";
+import { logPageView } from "@/server/store";
 
 export default async function CartPage({
   params,
@@ -17,6 +18,7 @@ export default async function CartPage({
   const query = await searchParams;
   const user = await currentUser();
   if (!user) redirect(localePath(locale, "/auth/sign-in?next=/cart"));
+  logPageView("/cart", user.id);
   const items = listCart(user.id);
   const totalCents = items.reduce((sum, item) => sum + Number(item.price_cents || 0) * Number(item.quantity || 0), 0);
 

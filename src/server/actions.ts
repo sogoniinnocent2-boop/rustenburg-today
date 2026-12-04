@@ -27,7 +27,7 @@ import { applyToJob, completeLesson, createCourse, createEvent, createJob, creat
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, verifyBusiness, verifyCampaignPayment, moderateProduct } from "./commerce";
 import { assertPaystackCheckoutEnabled } from "./finance";
 import { initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "./payments";
-import { attemptChallenge, gradeMathBattle, mathBattleRound, recordEducationGameScore, registerSchool } from "./education";
+import { attemptChallenge, decideTutorBooking, gradeMathBattle, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
 import { subscribeAlert, setPreference, markNotificationsRead, followTopic, followStory, subscribeOfficialNews, unsubscribeOfficialNews } from "./alerts";
@@ -1362,6 +1362,17 @@ export async function educationAction(form: FormData): Promise<void> {
         contactEmail: text(form, "email") || undefined,
         locationId: text(form, "location") || null,
       });
+    } else if (intent === "announcement") {
+      updateSchoolAnnouncement(user, text(form, "school"), text(form, "announcement"));
+    } else if (intent === "tutor_book") {
+      requestTutorBooking(user, {
+        tutorUserId: text(form, "tutor"),
+        subject: text(form, "subject"),
+        mode: text(form, "mode"),
+        message: text(form, "message"),
+      });
+    } else if (intent === "tutor_decide") {
+      decideTutorBooking(user, text(form, "booking"), text(form, "decision") === "accept");
     } else if (intent === "challenge") {
       const result = attemptChallenge(user, text(form, "challenge"), text(form, "answer"));
       redirect(`/${locale}${next}?notice=${result.correct ? "correct" : "incorrect"}`);
@@ -1378,6 +1389,7 @@ export async function educationAction(form: FormData): Promise<void> {
     } else if (intent === "spelling") {
       const trackAnswers: PracticeTrack = "spelling";
       const set = practiceSet(trackAnswers);
+      if (!set.length) throw new AppError(404, "No spelling practice questions are on file");
       const picked = set.map((_, index) => Number(text(form, `s${index}`)));
       const marked = markPractice(user, trackAnswers, picked);
       recordEducationGameScore(user, "spelling", marked.correct * 10, { correct: marked.correct, total: marked.total });

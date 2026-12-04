@@ -107,6 +107,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyNewsDisplay(db);
   applyEliteLearnersLicenceBrand(db);
   applyPlatformCompletion(db);
+  applyEducationBookings(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -277,6 +278,40 @@ function applyPlatformCompletion(db: DatabaseSync): void {
   for (const row of challenges) insertChallenge.run(...row, stamp);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0023_platform_completion", stamp);
+}
+
+/** Education bookings, school announcements, extra spelling prompts. Additive only. */
+function applyEducationBookings(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0024_education_bookings")) return;
+
+  addColumn(db, "schools", "announcement", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tutor_booking_requests (
+      id TEXT PRIMARY KEY,
+      tutor_user_id TEXT NOT NULL REFERENCES users(id),
+      requester_id TEXT NOT NULL REFERENCES users(id),
+      subject TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  const stamp = new Date().toISOString();
+  const insertQuestion = db.prepare(
+    "INSERT OR IGNORE INTO practice_questions (id, track, position, prompt, options_json, correct_index, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const spelling: Array<[string, string, number, string, string, number, string]> = [
+    ["spell-necessary", "spelling", 3, "Which spelling is correct?", JSON.stringify(["necessary", "neccessary", "necesary"]), 0, "A spelling check, not an official exam."],
+    ["spell-platinum", "spelling", 4, "Which spelling matches the metal linked to Rustenburg mining?", JSON.stringify(["platinum", "platnium", "platimum"]), 0, "Local vocabulary practice, not an official exam."],
+    ["spell-separate", "spelling", 5, "Which spelling is correct?", JSON.stringify(["separate", "seperate", "seperete"]), 0, "A spelling check, not an official exam."],
+  ];
+  for (const row of spelling) insertQuestion.run(...row);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0024_education_bookings", stamp);
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

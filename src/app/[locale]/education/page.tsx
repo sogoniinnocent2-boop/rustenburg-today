@@ -2,9 +2,10 @@ import Link from "next/link";
 import { localePath } from "@/lib/i18n";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
 import { educationAction } from "@/server/actions";
-import { educationGameLeaders, listChallenges, listPublishedSchools, mathBattleRound } from "@/server/education";
 import { practiceSet } from "@/server/commercial";
+import { educationGameLeaders, listChallenges, listPublishedSchools, mathBattleRound } from "@/server/education";
 import { currentUser } from "@/server/session";
+import { logPageView } from "@/server/store";
 
 export default async function EducationPage({
   params,
@@ -16,6 +17,7 @@ export default async function EducationPage({
   const { locale } = await params;
   const query = await searchParams;
   const user = await currentUser();
+  logPageView("/education", user?.id ?? null);
   const schools = listPublishedSchools();
   const challenges = listChallenges();
   const spelling = practiceSet("spelling");
@@ -47,6 +49,10 @@ export default async function EducationPage({
         <Link className="font-semibold" href={localePath(locale, "/learners-licence")}>
           Elite Learner&apos;s Licence Practice
         </Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/tutors")}>
+          Tutors
+        </Link>
       </p>
 
       <section className="space-y-3">
@@ -54,7 +60,11 @@ export default async function EducationPage({
         {schools.length ? (
           schools.map((school) => (
             <article key={String(school.id)} className="glass-card p-4">
-              <h3 className="font-serif text-xl">{String(school.name)}</h3>
+              <h3 className="font-serif text-xl">
+                <Link className="hover:underline" href={localePath(locale, `/education/schools/${String(school.slug)}`)}>
+                  {String(school.name)}
+                </Link>
+              </h3>
               <p className="text-sm">{String(school.description)}</p>
             </article>
           ))

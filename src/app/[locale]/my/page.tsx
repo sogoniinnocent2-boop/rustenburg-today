@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
 import { Notice, PageIntro, button } from "@/components/chrome";
 import { currentUser } from "@/server/session";
+import { logPageView } from "@/server/store";
 
 export default async function MyRustenburgPage({
   params,
@@ -15,6 +16,7 @@ export default async function MyRustenburgPage({
   const query = await searchParams;
   const user = await currentUser();
   if (!user) redirect(localePath(locale, "/auth/sign-in?next=/my"));
+  logPageView("/my", user.id);
 
   const links: Array<{ href: string; label: string; hint: string }> = [
     { href: "/account/profile", label: "Profile", hint: "Name, photo and visibility" },

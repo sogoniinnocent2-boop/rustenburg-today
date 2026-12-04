@@ -1,9 +1,10 @@
 import { slugify } from "@/lib/text";
 import type { SessionUser } from "./auth";
-import { assertActive } from "./auth";
+import { assertActive, loadUser } from "./auth";
 import { all, get, newId, run } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
+import { hasPermission } from "./permissions";
 import { audit, rateLimit } from "./store";
 
 export function anonymizeLearnerName(displayName: string | null | undefined, isMinor: boolean): string {
@@ -15,8 +16,19 @@ export function anonymizeLearnerName(displayName: string | null | undefined, isM
 export function listPublishedSchools(): Array<Record<string, unknown>> {
   ensureReady();
   return all(
-    `SELECT id, name, slug, description, contact_email, location_id, verification_status, status, created_at
+    `SELECT id, name, slug, description, announcement, contact_email, location_id, verification_status, status, created_at
      FROM schools WHERE status = 'published' AND deleted_at IS NULL ORDER BY name`,
+  );
+}
+
+export function getPublishedSchoolBySlug(slug: string): Record<string, unknown> | null {
+  ensureReady();
+  return (
+    get<Record<string, unknown>>(
+      `SELECT id, owner_id, name, slug, description, announcement, contact_email, location_id, verification_status, status, created_at, updated_at
+       FROM schools WHERE slug = ? AND status = 'published' AND deleted_at IS NULL`,
+      slug,
+    ) ?? null
   );
 }
 
@@ -53,6 +65,24 @@ export function registerSchool(
   );
   audit(user.id, "school.create", "school", id);
   return { id, slug };
+}
+
+export function updateSchoolAnnouncement(user: SessionUser, schoolId: string, announcement: string): void {
+  ensureReady();
+  assertActive(user);
+  const school = get<{ id: string; owner_id: string; status: string }>(
+    "SELECT id, owner_id, status FROM schools WHERE id = ? AND deleted_at IS NULL",
+    schoolId,
+  );
+  if (!school) throw new AppError(404, "School not found");
+  const canEdit = school.owner_id === user.id || hasPermission(user.id, "admin.access");
+  if (!canEdit) throw new AppError(403, "Only the school owner or an administrator can edit this announcement");
+  if (school.status !== "published" && school.owner_id === user.id && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(400, "Publish the school profile before posting an announcement");
+  }
+  const clean = announcement.trim().slice(0, 4000);
+  run("UPDATE schools SET announcement = ?, updated_at = ? WHERE id = ?", clean || null, new Date().toISOString(), schoolId);
+  audit(user.id, "school.announcement", "school", schoolId);
 }
 
 export function listChallenges(): Array<Record<string, unknown>> {
@@ -154,4 +184,73 @@ export function mathBattleRound(): Array<{ prompt: string; expected: number }> {
     { prompt: "11 + 14", expected: 25 },
   ];
   return items;
+}
+
+export type TutorBookingMode = "online" | "in_person";
+
+export function listBookableTutors(): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT id, owner_id, name, description, phone
+     FROM service_providers
+     WHERE service_type = 'tutoring' AND status = 'published' AND deleted_at IS NULL
+     ORDER BY name`,
+  );
+}
+
+export function requestTutorBooking(
+  user: SessionUser,
+  input: { tutorUserId: string; subject: string; mode: string; message: string },
+): string {
+  ensureReady();
+  assertActive(user);
+  if (user.isMinor) throw new AppError(403, "Tutor booking requests are not available on accounts under 18");
+  const tutor = loadUser(input.tutorUserId);
+  if (!tutor || tutor.status !== "active") throw new AppError(404, "Tutor not found");
+  if (tutor.isMinor) throw new AppError(403, "Tutor booking requests are not available when either account is under 18");
+  if (tutor.id === user.id) throw new AppError(400, "You cannot book yourself");
+  const published = get(
+    `SELECT id FROM service_providers
+     WHERE owner_id = ? AND service_type = 'tutoring' AND status = 'published' AND deleted_at IS NULL`,
+    tutor.id,
+  );
+  if (!published) throw new AppError(404, "No published tutor profile was found for that account");
+  const mode = input.mode === "online" || input.mode === "in_person" ? input.mode : "";
+  if (!mode) throw new AppError(400, "Choose online or in person");
+  const subject = input.subject.trim().slice(0, 120);
+  const message = input.message.trim().slice(0, 2000);
+  if (subject.length < 2) throw new AppError(400, "Add a subject");
+  if (message.length < 8) throw new AppError(400, "Write a short booking message");
+  rateLimit(`tutor-book:${user.id}`, 20, 60 * 60 * 1000);
+  const id = newId();
+  run(
+    `INSERT INTO tutor_booking_requests
+      (id, tutor_user_id, requester_id, subject, mode, message, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    id,
+    tutor.id,
+    user.id,
+    subject,
+    mode,
+    message,
+    new Date().toISOString(),
+  );
+  audit(user.id, "tutor.booking.request", "tutor_booking", id);
+  return id;
+}
+
+export function decideTutorBooking(user: SessionUser, bookingId: string, accept: boolean): void {
+  ensureReady();
+  assertActive(user);
+  if (user.isMinor) throw new AppError(403, "Tutor booking decisions are not available on accounts under 18");
+  const row = get<{ id: string; tutor_user_id: string; status: string }>(
+    "SELECT id, tutor_user_id, status FROM tutor_booking_requests WHERE id = ?",
+    bookingId,
+  );
+  if (!row || row.status !== "pending") throw new AppError(404, "Booking request not found");
+  if (row.tutor_user_id !== user.id && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(403, "Only the tutor can accept or decline this request");
+  }
+  run("UPDATE tutor_booking_requests SET status = ? WHERE id = ?", accept ? "accepted" : "declined", bookingId);
+  audit(user.id, accept ? "tutor.booking.accept" : "tutor.booking.decline", "tutor_booking", bookingId);
 }

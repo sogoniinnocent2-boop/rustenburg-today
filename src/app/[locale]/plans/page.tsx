@@ -7,7 +7,7 @@ import { activePlan, listPlans, revenueLines, type PlanAudience } from "@/server
 import { all } from "@/server/db";
 import { hasPermission } from "@/server/permissions";
 import { currentUser } from "@/server/session";
-import { setting } from "@/server/store";
+import { logPageView, setting } from "@/server/store";
 
 const TABS: Array<{ id: PlanAudience; label: string }> = [
   { id: "personal", label: "Personal" },
@@ -27,6 +27,7 @@ export default async function PlansPage({
   const audience: PlanAudience =
     query.audience === "personal" || query.audience === "school" || query.audience === "business" ? query.audience : "personal";
   const user = await currentUser();
+  logPageView("/plans", user?.id ?? null);
   const plans = listPlans(audience);
   const current = user ? activePlan(user.id) : null;
   const history = user
