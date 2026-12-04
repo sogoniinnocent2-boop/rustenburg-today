@@ -48,7 +48,7 @@ export default async function EducationPage({
               : query.notice;
 
   return (
-    <div className="space-y-8">
+    <div className="surface-news space-y-8 p-3 md:p-5">
       <PageIntro
         locale={locale}
         kicker="Education"

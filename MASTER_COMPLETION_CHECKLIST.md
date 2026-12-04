@@ -2,7 +2,7 @@
 
 **Baseline production:** Wave 1 @ `8e1b2df` / Railway `825fcfd4`  
 **Current GitHub main:** advancing on `main` (see `git log`)  
-**Latest verified Railway deploy:** `3aa6c12b` (SUCCESS) — redeploy after middleware fix pending  
+**Latest verified Railway deploy:** `b46985a0` (SUCCESS) @ commit `97e931e`  
 **Rule:** Update status with evidence. Never mark VERIFIED without smoke proof.
 
 Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFIED` · `BLOCKED`
@@ -29,13 +29,13 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 | My Rustenburg dashboard | DONE | Real SQLite aggregates |
 | Admin dashboard polish | DONE | Real counts + Paystack readiness pills |
 | Department provisioning UX | DONE | Create / assign / assign-all desks |
-| Private-route HTTP redirect | TESTED | Middleware `PRIVATE_ROOTS` → `/auth/sign-in` |
+| Private-route HTTP redirect | VERIFIED | Prod `307` → `/en/auth/sign-in?next=/my|/cart|/admin` |
 | Ticketing lifecycle | IN_PROGRESS | QR/check-in/commission present; live charge BLOCKED |
 | Property / business / marketplace / ads | DONE | Empty states + honest campaign stats; unpaid until verified |
 | Search filters + empty states | DONE | `search/page.tsx` |
 | Analytics / email / SEO / security | DONE | Collect endpoint, robots/sitemap noindex, OAuth gated |
 | E2E 28 journeys | TESTED | Service-level SQLite suite `tests/wave3-journeys.test.ts` covers all 28 master journeys (register→analytics) via real server modules; unpaid/complimentary only — never invents paid. Evidence: `npx tsx --test tests/wave3-journeys.test.ts` 10/10 + `npm test` 174/174 (~57s). Gaps: headed browser matrix; live Paystack sandbox charge for journeys 8 & 23 (BLOCKED on secrets); orphan business “claim” API absent (owner register + admin verify covered instead) |
-| Production deploy + smoke | DEPLOYED | Health users=19; auth redesign live; payments disabled honestly |
+| Production deploy + smoke | VERIFIED | Deploy `b46985a0`; health users=19; auth logo/Welcome Back; payments disabled honestly |
 
 ## Owner blockers
 

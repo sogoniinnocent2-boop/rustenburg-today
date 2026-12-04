@@ -36,4 +36,4 @@ console.log(
 );
 
 const health = await (await fetch("https://www.rustenburgtoday.co.za/api/v1/health")).json();
-console.log(JSON.stringify({ health: health.data, deploymentProbe: "3aa6c12b" }));
+console.log(JSON.stringify({ health: health.data, deploymentProbe: "b46985a0" }));
