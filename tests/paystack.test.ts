@@ -13,6 +13,8 @@ import {
   applyPaystackWebhook,
   initializePaystackPayment,
   paymentProviderStatus,
+  signPaystackWebhookBody,
+  verifyPaystackRequestSignatures,
   verifyPaystackTransaction,
 } from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
@@ -49,6 +51,7 @@ before(() => {
   delete process.env.PAYMENT_PROVIDER;
   delete process.env.PAYSTACK_SECRET_KEY;
   delete process.env.PAYSTACK_PUBLIC_KEY;
+  delete process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY;
   delete process.env.PAYSTACK_WEBHOOK_SECRET;
   originalFetch = globalThis.fetch;
   seller = account("seller");
@@ -69,6 +72,7 @@ afterEach(() => {
   delete process.env.PAYMENT_PROVIDER;
   delete process.env.PAYSTACK_SECRET_KEY;
   delete process.env.PAYSTACK_PUBLIC_KEY;
+  delete process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY;
   delete process.env.PAYSTACK_WEBHOOK_SECRET;
   putSetting("payment_mode", "disabled");
 });
@@ -175,7 +179,7 @@ test("initializePaystackPayment creates a pending row and returns Paystack URLs 
   assert.equal(pending?.amount_cents, 12000);
 });
 
-test("Paystack webhook signature verification and charge.success fulfilment", () => {
+test("Paystack webhook legacy X-Paystack-Signature verification and charge.success fulfilment", () => {
   process.env.PAYSTACK_SECRET_KEY = "sk_test_webhook";
   putSetting("payment_mode", "sandbox");
   const product = createProduct(seller, {
@@ -208,10 +212,74 @@ test("Paystack webhook signature verification and charge.success fulfilment", ()
   assert.throws(() => applyPaystackWebhook(body, bad), (error: unknown) => error instanceof AppError && error.status === 401);
   assert.throws(() => applyPaystackWebhook(body, null), (error: unknown) => error instanceof AppError && error.status === 401);
 
-  assert.equal(applyPaystackWebhook(body, good).status, "processed");
-  assert.equal(applyPaystackWebhook(body, good).status, "duplicate");
+  const processed = applyPaystackWebhook(body, { legacySignature: good });
+  assert.equal(processed.status, "processed");
+  assert.equal(processed.scheme, "x-paystack-signature");
+  assert.equal(applyPaystackWebhook(body, { legacySignature: good }).status, "duplicate");
   assert.equal(get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", order.id)?.payment_status, "paid");
-  assert.equal(applyPaystackWebhook(JSON.stringify({ event: "transfer.success", data: {} }), createHmac("sha512", "sk_test_webhook").update(JSON.stringify({ event: "transfer.success", data: {} })).digest("hex")).status, "ignored");
+  const ignoredBody = JSON.stringify({ event: "transfer.success", data: {} });
+  assert.equal(
+    applyPaystackWebhook(ignoredBody, {
+      legacySignature: createHmac("sha512", "sk_test_webhook").update(ignoredBody).digest("hex"),
+    }).status,
+    "ignored",
+  );
+});
+
+test("Paystack-Signature whsec_ verification rejects replay and prefers modern header", () => {
+  process.env.PAYSTACK_SECRET_KEY = "sk_test_legacy_unused_when_modern";
+  process.env.PAYSTACK_WEBHOOK_SECRET = "whsec_test_signing_secret";
+  putSetting("payment_mode", "sandbox");
+  const product = createProduct(seller, {
+    title: "Modern signature kettle",
+    description: "Covers Paystack-Signature whsec_ HMAC and ±300s replay protection.",
+    priceRands: "90.00",
+    condition: "used",
+    categorySlug: "electronics",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+  const body = JSON.stringify({
+    event: "charge.success",
+    data: {
+      id: 778899,
+      reference: "rt_modern_sig",
+      amount: 9000,
+      currency: "ZAR",
+      status: "success",
+      metadata: { reference_type: "order", reference_id: order.id, user_id: buyer.id },
+    },
+  });
+  const now = Math.floor(Date.now() / 1000);
+  const header = signPaystackWebhookBody(body, "whsec_test_signing_secret", { t: now, kid: "whk_test1" });
+  assert.equal(
+    verifyPaystackRequestSignatures({
+      rawBody: body,
+      paystackSignatureHeader: header,
+      nowSeconds: now,
+    }).scheme,
+    "paystack-signature",
+  );
+  assert.throws(
+    () =>
+      verifyPaystackRequestSignatures({
+        rawBody: body,
+        paystackSignatureHeader: signPaystackWebhookBody(body, "whsec_test_signing_secret", { t: now - 301 }),
+        nowSeconds: now,
+      }),
+    (error: unknown) => error instanceof AppError && error.status === 401,
+  );
+  // Modern header present but wrong → do not accept legacy secret-key signature.
+  const legacy = createHmac("sha512", "sk_test_legacy_unused_when_modern").update(body).digest("hex");
+  assert.throws(
+    () =>
+      applyPaystackWebhook(body, { paystackSignature: "t=1,v1=whk_x:deadbeef", legacySignature: legacy }, { nowSeconds: now }),
+    (error: unknown) => error instanceof AppError && error.status === 401,
+  );
+  const result = applyPaystackWebhook(body, { paystackSignature: header }, { nowSeconds: now });
+  assert.equal(result.status, "processed");
+  assert.equal(result.scheme, "paystack-signature");
+  assert.equal(get<{ payment_status: string }>("SELECT payment_status FROM marketplace_orders WHERE id = ?", order.id)?.payment_status, "paid");
 });
 
 test("verifyPaystackTransaction fulfils a successful mocked verify response", async () => {

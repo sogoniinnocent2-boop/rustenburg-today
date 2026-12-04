@@ -22,6 +22,8 @@ import {
   markPayoutBankReviewedOffline,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
+  payoutBalanceSummary,
+  reconcilePayoutObligation,
   schedulePaystackTransfer,
   upsertPayoutBankProfile,
 } from "../src/server/payments";
@@ -471,4 +473,38 @@ test("schedulePaystackTransfer stays 501 until Transfer is implemented", () => {
     () => schedulePaystackTransfer(admin, "00000000-0000-4000-8000-000000000001"),
     (error: unknown) => error instanceof AppError && error.status === 501 && /Transfer is not implemented/i.test(error.message),
   );
+});
+
+test("payoutBalanceSummary and reconcilePayoutObligation link obligations to verified payments", () => {
+  setFinanceFeeSettings(admin, { marketplaceCommissionBps: "100", ticketServiceFeeBps: "0" });
+  const product = createProduct(seller, {
+    title: "Reconcile link lamp",
+    description: "Used only to assert obligation-to-payment reconciliation.",
+    priceRands: "50.00",
+    condition: "new",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+  const body = JSON.stringify({
+    event_id: `reconcile-link-${order.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: order.id,
+    amount_cents: 5000,
+    currency: "ZAR",
+  });
+  const signature = createHmac("sha256", "test-secret").update(body).digest("hex");
+  assert.equal(applyPaymentWebhook(body, signature).status, "processed");
+  const obligation = get<{ id: string }>(
+    "SELECT id FROM payout_obligations WHERE reference_type = 'order' AND reference_id = ?",
+    order.id,
+  );
+  assert.ok(obligation);
+  const linked = reconcilePayoutObligation(obligation.id);
+  assert.equal(linked.ok, true);
+  assert.match(linked.reason, /matches a verified payment/i);
+  const balance = payoutBalanceSummary(seller.id);
+  assert.ok(balance.owedCount >= 1);
+  assert.equal(balance.transferProviderReady, false);
+  assert.match(balance.transferProviderReason, /not implemented/i);
 });

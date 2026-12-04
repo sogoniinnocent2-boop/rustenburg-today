@@ -28,7 +28,9 @@ function signaturesMatch(secret: string, body: string, signature: string): boole
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function paystackSignaturesMatch(secret: string, body: string, signature: string): boolean {
+const PAYSTACK_SIGNATURE_TOLERANCE_SECONDS = 300;
+
+function paystackSignaturesMatch(secret: string, body: string | Buffer, signature: string): boolean {
   const expected = createHmac("sha512", secret).update(body).digest("hex");
   const a = Buffer.from(expected);
   const b = Buffer.from(signature);
@@ -40,8 +42,99 @@ function paystackSecret(): string | undefined {
   return value || undefined;
 }
 
-function paystackWebhookSecret(): string | undefined {
-  return process.env.PAYSTACK_WEBHOOK_SECRET?.trim() || paystackSecret();
+function paystackPublicKey(): string | undefined {
+  const value = process.env.PAYSTACK_PUBLIC_KEY?.trim() || process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY?.trim();
+  return value || undefined;
+}
+
+/** Dashboard webhook signing secret (`whsec_…`). Not the secret key. */
+function paystackWebhookSigningSecret(): string | undefined {
+  const value = process.env.PAYSTACK_WEBHOOK_SECRET?.trim();
+  return value || undefined;
+}
+
+/**
+ * Verify Paystack-Signature (whsec_) with ±300s replay window, or fall back to
+ * X-Paystack-Signature (HMAC-SHA512 of raw body with secret key) when the modern
+ * header is absent. If Paystack-Signature is present but invalid, do not fall back.
+ */
+export function verifyPaystackRequestSignatures(input: {
+  rawBody: string | Buffer;
+  paystackSignatureHeader?: string | null;
+  legacySignatureHeader?: string | null;
+  nowSeconds?: number;
+}): { scheme: "paystack-signature" | "x-paystack-signature"; kid?: string } {
+  const raw = typeof input.rawBody === "string" ? Buffer.from(input.rawBody, "utf8") : input.rawBody;
+  const modern = (input.paystackSignatureHeader || "").trim();
+  const legacy = (input.legacySignatureHeader || "").trim();
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
+
+  if (modern) {
+    const secret = paystackWebhookSigningSecret();
+    if (!secret) {
+      throw new AppError(
+        503,
+        "Paystack-Signature was sent, but PAYSTACK_WEBHOOK_SECRET (whsec_…) is not configured",
+      );
+    }
+    const kid = verifyModernPaystackSignature(raw, modern, [secret], now);
+    if (!kid) throw new AppError(401, "Invalid Paystack signature");
+    return { scheme: "paystack-signature", kid };
+  }
+
+  const secretKey = paystackSecret();
+  if (!secretKey) throw new AppError(503, "Paystack webhook secret is not configured");
+  if (!legacy || !paystackSignaturesMatch(secretKey, raw, legacy)) {
+    throw new AppError(401, "Invalid Paystack signature");
+  }
+  return { scheme: "x-paystack-signature" };
+}
+
+/** Returns matching key id (`whk_…`) or null. */
+function verifyModernPaystackSignature(
+  rawBody: Buffer,
+  header: string,
+  secrets: string[],
+  nowSeconds: number,
+): string | null {
+  let t: number | null = null;
+  const entries: Array<{ kid: string; hex: string }> = [];
+  for (const part of header.split(",")) {
+    const i = part.indexOf("=");
+    if (i === -1) continue;
+    const key = part.slice(0, i).trim();
+    const value = part.slice(i + 1).trim();
+    if (key === "t") {
+      if (t !== null || !/^\d+$/.test(value)) return null;
+      t = Number(value);
+    } else if (key === "v1") {
+      const j = value.indexOf(":");
+      if (j === -1) continue;
+      entries.push({ kid: value.slice(0, j), hex: value.slice(j + 1) });
+    }
+  }
+  if (t === null || entries.length === 0) return null;
+  if (Math.abs(nowSeconds - t) > PAYSTACK_SIGNATURE_TOLERANCE_SECONDS) return null;
+
+  for (const secret of secrets) {
+    const expected = createHmac("sha512", secret).update(`${t}.`).update(rawBody).digest();
+    for (const { kid, hex } of entries) {
+      if (!/^[0-9a-f]{128}$/.test(hex)) continue;
+      const provided = Buffer.from(hex, "hex");
+      if (provided.length !== expected.length) continue;
+      if (timingSafeEqual(expected, provided)) return kid;
+    }
+  }
+  return null;
+}
+
+/** Build a test/modern header for local verification suites. */
+export function signPaystackWebhookBody(rawBody: string | Buffer, secret: string, options?: { t?: number; kid?: string }): string {
+  const t = options?.t ?? Math.floor(Date.now() / 1000);
+  const kid = options?.kid || "whk_test";
+  const raw = typeof rawBody === "string" ? Buffer.from(rawBody, "utf8") : rawBody;
+  const hex = createHmac("sha512", secret).update(`${t}.`).update(raw).digest("hex");
+  return `t=${t},v1=${kid}:${hex}`;
 }
 
 function paymentMode(): string {
@@ -192,6 +285,130 @@ export function listMyPayoutObligations(userId: string, limit = 100): SellerPayo
 /** Alias used by the account seller statement tab. */
 export function listBeneficiaryPayoutObligations(userId: string): SellerPayoutObligation[] {
   return listMyPayoutObligations(userId);
+}
+
+export type PayoutBalanceSummary = {
+  owedCount: number;
+  owedNetCents: number;
+  owedGrossCents: number;
+  paidOfflineCount: number;
+  paidOfflineNetCents: number;
+  /** True when a bank profile exists (any kyc_status). Not a Transfer claim. */
+  bankProfileOnFile: boolean;
+  bankKycStatus: PayoutBankKycStatus | null;
+  /** Eligible for offline EFT mark only — never invents Paystack Transfer readiness. */
+  offlineSettlementEligible: boolean;
+  offlineEligibilityReason: string;
+  transferProviderReady: false;
+  transferProviderReason: string;
+};
+
+/**
+ * Seller/organiser payout balance + offline eligibility.
+ * Transfer remains unavailable until schedulePaystackTransfer is implemented.
+ */
+export function payoutBalanceSummary(userId: string): PayoutBalanceSummary {
+  ensureReady();
+  const owed = get<{ count: number; net: number; gross: number }>(
+    `SELECT COUNT(*) as count, COALESCE(SUM(net_cents), 0) as net, COALESCE(SUM(gross_cents), 0) as gross
+     FROM payout_obligations WHERE beneficiary_user_id = ? AND status = 'owed'`,
+    userId,
+  );
+  const paid = get<{ count: number; net: number }>(
+    `SELECT COUNT(*) as count, COALESCE(SUM(net_cents), 0) as net
+     FROM payout_obligations WHERE beneficiary_user_id = ? AND status = 'paid_offline'`,
+    userId,
+  );
+  const bank = getPayoutBankProfileSummary(userId);
+  const owedCount = Number(owed?.count ?? 0);
+  const bankOnFile = Boolean(bank);
+  let offlineSettlementEligible = false;
+  let offlineEligibilityReason = "No owed obligations.";
+  if (owedCount > 0 && !bankOnFile) {
+    offlineEligibilityReason = "Owed obligations exist, but no payout bank profile is on file.";
+  } else if (owedCount > 0 && bankOnFile && bank?.kyc_status !== "reviewed_offline") {
+    offlineEligibilityReason =
+      "Bank profile is on file but still unverified — admin should review offline before EFT; paid_offline still requires an audit note.";
+    offlineSettlementEligible = true; // admin may still mark paid_offline after manual check
+  } else if (owedCount > 0 && bankOnFile) {
+    offlineSettlementEligible = true;
+    offlineEligibilityReason = "Owed lines with a reviewed_offline bank profile — settle via offline EFT, then mark paid_offline.";
+  }
+  return {
+    owedCount,
+    owedNetCents: Number(owed?.net ?? 0),
+    owedGrossCents: Number(owed?.gross ?? 0),
+    paidOfflineCount: Number(paid?.count ?? 0),
+    paidOfflineNetCents: Number(paid?.net ?? 0),
+    bankProfileOnFile: bankOnFile,
+    bankKycStatus: bank?.kyc_status ?? null,
+    offlineSettlementEligible,
+    offlineEligibilityReason,
+    transferProviderReady: false,
+    transferProviderReason: "Paystack Transfer is not implemented (schedulePaystackTransfer returns 501).",
+  };
+}
+
+export type PayoutAuditEntry = {
+  id: string;
+  actor_id: string | null;
+  action: string;
+  resource_id: string;
+  metadata: string;
+  created_at: string;
+};
+
+/** Recent payout-related audit rows for admin reconciliation. */
+export function listPayoutAuditHistory(limit = 40): PayoutAuditEntry[] {
+  ensureReady();
+  return all(
+    `SELECT id, actor_id, action, resource_id, metadata, created_at
+     FROM audit_logs
+     WHERE action LIKE 'payout%' OR action LIKE 'payout_bank%' OR action = 'ticket.refund.processed_offline'
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    Math.min(Math.max(limit, 1), 200),
+  );
+}
+
+/**
+ * Confirm an owed obligation is linked to a verified payment + beneficiary.
+ * Does not authorize Transfer.
+ */
+export function reconcilePayoutObligation(obligationId: string): {
+  ok: boolean;
+  obligation: Record<string, unknown> | null;
+  payment: Record<string, unknown> | null;
+  reason: string;
+} {
+  ensureReady();
+  const obligation = get<Record<string, unknown>>(
+    `SELECT id, beneficiary_user_id, reference_type, reference_id, gross_cents, fee_cents, net_cents, status,
+            provider_transfer_id, transfer_status, transfer_updated_at, created_at, notes
+     FROM payout_obligations WHERE id = ?`,
+    obligationId,
+  );
+  if (!obligation) return { ok: false, obligation: null, payment: null, reason: "Obligation not found" };
+  const payment = get<Record<string, unknown>>(
+    `SELECT id, user_id, provider, amount_cents, status, provider_reference, verified_at
+     FROM payments
+     WHERE reference_type = ? AND reference_id = ? AND status IN ('verified', 'partially_refunded', 'refunded')
+     ORDER BY created_at DESC LIMIT 1`,
+    String(obligation.reference_type),
+    String(obligation.reference_id),
+  );
+  if (!payment) {
+    return { ok: false, obligation, payment: null, reason: "No verified payment row linked to this obligation reference" };
+  }
+  if (Number(payment.amount_cents) !== Number(obligation.gross_cents)) {
+    return {
+      ok: false,
+      obligation,
+      payment,
+      reason: `Gross mismatch: obligation ${obligation.gross_cents} vs payment ${payment.amount_cents}`,
+    };
+  }
+  return { ok: true, obligation, payment, reason: "Obligation gross matches a verified payment for the same reference" };
 }
 
 /** unverified = seller-entered only; reviewed_offline = admin checked for EFT — never Paystack KYC. */
@@ -802,13 +1019,35 @@ function resolvePayableAmount(referenceType: PaymentReferenceType, referenceId: 
   return campaign.budget_cents;
 }
 
-export function applyPaystackWebhook(rawBody: string, signatureHeader: string | null): { status: "processed" | "duplicate" | "ignored" } {
+export type PaystackWebhookHeaders = {
+  /** Modern header: Paystack-Signature (whsec_ HMAC over `t.` + raw body). */
+  paystackSignature?: string | null;
+  /** Legacy header: X-Paystack-Signature / x-paystack-signature (secret key HMAC of raw body). */
+  legacySignature?: string | null;
+};
+
+/**
+ * Process a Paystack webhook from the exact raw body bytes/string.
+ * Prefer Paystack-Signature; fall back to X-Paystack-Signature only when the modern header is absent.
+ */
+export function applyPaystackWebhook(
+  rawBody: string,
+  signatureOrHeaders: string | null | PaystackWebhookHeaders,
+  options?: { nowSeconds?: number },
+): { status: "processed" | "duplicate" | "ignored"; scheme?: "paystack-signature" | "x-paystack-signature" } {
   ensureReady();
-  const secret = paystackWebhookSecret();
-  if (!secret) throw new AppError(503, "Paystack webhook secret is not configured");
-  if (!signatureHeader || !paystackSignaturesMatch(secret, rawBody, signatureHeader)) {
-    throw new AppError(401, "Invalid Paystack signature");
-  }
+  const headers: PaystackWebhookHeaders =
+    typeof signatureOrHeaders === "string" || signatureOrHeaders == null
+      ? { legacySignature: signatureOrHeaders, paystackSignature: null }
+      : signatureOrHeaders;
+
+  const verified = verifyPaystackRequestSignatures({
+    rawBody,
+    paystackSignatureHeader: headers.paystackSignature,
+    legacySignatureHeader: headers.legacySignature,
+    nowSeconds: options?.nowSeconds,
+  });
+
   let payload: {
     event?: string;
     data?: {
@@ -825,7 +1064,7 @@ export function applyPaystackWebhook(rawBody: string, signatureHeader: string | 
   } catch {
     throw new AppError(400, "Paystack webhook body is not valid JSON");
   }
-  if (payload.event !== "charge.success") return { status: "ignored" };
+  if (payload.event !== "charge.success") return { status: "ignored", scheme: verified.scheme };
   const data = payload.data;
   if (!data) throw new AppError(400, "Paystack webhook is missing charge data");
   if (data.currency !== "ZAR") throw new AppError(409, "Only ZAR payments are accepted");
@@ -853,7 +1092,8 @@ export function applyPaystackWebhook(rawBody: string, signatureHeader: string | 
   if (expected !== data.amount) throw new AppError(409, "Amount does not match the payable item");
 
   const providerEventId = `paystack:charge:${data.id ?? data.reference ?? newId()}`;
-  return fulfilVerifiedPayment(referenceType, referenceId, data.amount as number, "paystack", providerEventId, metadata.user_id || null);
+  const result = fulfilVerifiedPayment(referenceType, referenceId, data.amount as number, "paystack", providerEventId, metadata.user_id || null);
+  return { ...result, scheme: verified.scheme };
 }
 
 export function requestRefund(user: SessionUser, paymentId: string, amountCents: number, reason: string): string {
@@ -1024,31 +1264,81 @@ export function listUserPayments(userId: string): Array<{
   );
 }
 
-export function paymentProviderStatus(): { provider: string; enabled: boolean; reason: string } {
+export function paymentProviderStatus(): {
+  provider: string;
+  enabled: boolean;
+  reason: string;
+  publicKeyConfigured: boolean;
+  webhookSigningSecretConfigured: boolean;
+  mode: string;
+} {
   ensureReady();
   const provider = process.env.PAYMENT_PROVIDER || "none";
   const mode = paymentMode();
   const payfast = Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PASSPHRASE);
   const paystackKey = Boolean(paystackSecret());
+  const publicKeyConfigured = Boolean(paystackPublicKey());
+  const webhookSigningSecretConfigured = Boolean(paystackWebhookSigningSecret());
 
   if (provider === "none" || provider === "") {
-    return { provider: "none", enabled: false, reason: "No payment provider is configured. Payments stay disabled." };
+    return {
+      provider: "none",
+      enabled: false,
+      reason: "No payment provider is configured. Payments stay disabled.",
+      publicKeyConfigured,
+      webhookSigningSecretConfigured,
+      mode,
+    };
   }
   if (provider === "paystack") {
     if (!paystackKey) {
-      return { provider: "paystack", enabled: false, reason: "Paystack is named, but PAYSTACK_SECRET_KEY is not set. Payments stay disabled." };
+      return {
+        provider: "paystack",
+        enabled: false,
+        reason: "Paystack is named, but PAYSTACK_SECRET_KEY is not set. Payments stay disabled.",
+        publicKeyConfigured,
+        webhookSigningSecretConfigured,
+        mode,
+      };
     }
     if (mode !== "sandbox" && mode !== "live") {
       return {
         provider: "paystack",
         enabled: false,
         reason: `Paystack credentials are present, but payment_mode is '${mode || "disabled"}'. Set payment_mode to sandbox or live to enable checkout.`,
+        publicKeyConfigured,
+        webhookSigningSecretConfigured,
+        mode,
       };
     }
-    return { provider: "paystack", enabled: true, reason: `Paystack is configured for ${mode} charges.` };
+    const webhookHint = webhookSigningSecretConfigured
+      ? "Webhook signing secret (whsec_) is set for Paystack-Signature."
+      : "PAYSTACK_WEBHOOK_SECRET unset — only legacy X-Paystack-Signature (secret key) will verify until whsec_ is configured.";
+    return {
+      provider: "paystack",
+      enabled: true,
+      reason: `Paystack is configured for ${mode} charges. ${webhookHint}`,
+      publicKeyConfigured,
+      webhookSigningSecretConfigured,
+      mode,
+    };
   }
   if (provider === "payfast" && !payfast) {
-    return { provider, enabled: false, reason: "PayFast is named, but the merchant id, key and passphrase are not all set. Payments stay disabled." };
+    return {
+      provider,
+      enabled: false,
+      reason: "PayFast is named, but the merchant id, key and passphrase are not all set. Payments stay disabled.",
+      publicKeyConfigured,
+      webhookSigningSecretConfigured,
+      mode,
+    };
   }
-  return { provider, enabled: false, reason: "Provider settings may be present, but no sandbox payment has succeeded. Payments stay disabled." };
+  return {
+    provider,
+    enabled: false,
+    reason: "Provider settings may be present, but no sandbox payment has succeeded. Payments stay disabled.",
+    publicKeyConfigured,
+    webhookSigningSecretConfigured,
+    mode,
+  };
 }

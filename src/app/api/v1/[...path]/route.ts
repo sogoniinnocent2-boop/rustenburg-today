@@ -121,6 +121,15 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
       usersActive: usersActive?.count ?? 0,
     });
   }
+  if (key === "payments/callback") {
+    // Paystack redirects browsers here with ?reference= / ?trxref= (GET).
+    const locale = (url.searchParams.get("locale") || "en").slice(0, 8);
+    const target = new URL(`/${locale}/payments/return`, url.origin);
+    url.searchParams.forEach((value, name) => {
+      if (name !== "locale") target.searchParams.set(name, value);
+    });
+    return NextResponse.redirect(target, 303);
+  }
   if (key === "search/suggest") return json(searchSuggest(url.searchParams.get("q") || ""));
   if (key === "search") {
     const result = searchPlatform(url.searchParams.get("q") || "", { locale: url.searchParams.get("locale") || "en", page: Number(url.searchParams.get("page") || 1) });
@@ -200,23 +209,27 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
   if (!originAllowed(request)) return fail("Cross-origin request blocked", 403);
   ensureReady();
   const key = path.join("/");
-  if (key === "payments/webhook") {
+  if (key === "payments/webhook" || key === "payments/webhook/paystack") {
+    // Exact raw body — never re-serialize JSON before HMAC verification.
     const body = await request.text();
+    const paystackSignature =
+      request.headers.get("paystack-signature") || request.headers.get("Paystack-Signature");
+    const legacyPaystackSignature =
+      request.headers.get("x-paystack-signature") || request.headers.get("X-Paystack-Signature");
+    const sandboxSignature = request.headers.get("x-payment-signature");
     try {
-      const result = applyPaymentWebhook(body, request.headers.get("x-payment-signature"));
+      if (key === "payments/webhook/paystack" || paystackSignature || legacyPaystackSignature) {
+        const result = applyPaystackWebhook(body, {
+          paystackSignature,
+          legacySignature: legacyPaystackSignature,
+        });
+        return json(result, result.status === "ignored" ? 200 : 200);
+      }
+      const result = applyPaymentWebhook(body, sandboxSignature);
       return json(result);
     } catch (error) {
-      const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
-      return fail(error instanceof Error ? error.message : "Payment rejected", status);
-    }
-  }
-  if (key === "payments/webhook/paystack") {
-    const body = await request.text();
-    try {
-      const result = applyPaystackWebhook(body, request.headers.get("x-paystack-signature"));
-      return json(result);
-    } catch (error) {
-      const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
+      const status =
+        typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
       return fail(error instanceof Error ? error.message : "Payment rejected", status);
     }
   }
@@ -240,7 +253,7 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
       const callbackUrl =
         typeof body.callback_url === "string" && body.callback_url.trim()
           ? body.callback_url.trim()
-          : `${origin.protocol}//${origin.host}/en/payments/return`;
+          : `${origin.protocol}//${origin.host}/api/v1/payments/callback?locale=en`;
       const result = await initializePaystackPayment({
         email: user.email,
         amountCents: payable.amountCents,

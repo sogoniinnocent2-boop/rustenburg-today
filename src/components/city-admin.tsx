@@ -12,7 +12,15 @@ import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
 import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
-import { getPayoutBankProfileSummary, listOwedPayoutObligations, listRefundRequestedTickets, paymentProviderStatus } from "@/server/payments";
+import {
+  getPayoutBankProfileSummary,
+  listOwedPayoutObligations,
+  listPayoutAuditHistory,
+  listRefundRequestedTickets,
+  paymentProviderStatus,
+  payoutBalanceSummary,
+  reconcilePayoutObligation,
+} from "@/server/payments";
 import { currentUser } from "@/server/session";
 import { setting } from "@/server/store";
 
@@ -252,6 +260,7 @@ function ReporterQueue({ locale }: { locale: string }) {
 
 function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: FinanceSnapshot }) {
   const owed = listOwedPayoutObligations(40);
+  const auditRows = listPayoutAuditHistory(12);
   return (
     <section className="glass-card space-y-3 p-4 text-sm">
       <h2 className="font-serif text-2xl">Seller / organiser payouts owed</h2>
@@ -259,12 +268,14 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
         Honest obligation stubs after verified marketplace or ticket payment. Nothing here is auto-paid —
         mark paid_offline only after an offline transfer. Count {finance.owedPayoutObligations.count} · net{" "}
         <Money cents={finance.owedPayoutObligations.netCents} /> · gross{" "}
-        <Money cents={finance.owedPayoutObligations.grossCents} />
+        <Money cents={finance.owedPayoutObligations.grossCents} />. Paystack Transfer stays 501.
       </p>
       {owed.length ? (
         <ul className="space-y-3">
           {owed.map((row) => {
             const bank = getPayoutBankProfileSummary(row.beneficiary_user_id);
+            const balance = payoutBalanceSummary(row.beneficiary_user_id);
+            const link = reconcilePayoutObligation(row.id);
             return (
             <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
               <p>
@@ -273,6 +284,12 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
               <p>
                 Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net{" "}
                 <Money cents={row.net_cents} /> · {row.status}
+              </p>
+              <p className="text-muted">
+                Reconcile: {link.ok ? "OK" : "FAIL"} — {link.reason}
+              </p>
+              <p className="text-muted">
+                Beneficiary owed net <Money cents={balance.owedNetCents} /> · {balance.offlineEligibilityReason}
               </p>
               <p className="text-muted">
                 {bank
@@ -304,6 +321,20 @@ function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: F
       ) : (
         <p>0 owed payout obligations.</p>
       )}
+      <div className="border-t border-black/5 pt-3 dark:border-white/10">
+        <p className="font-semibold">Recent payout audit</p>
+        {auditRows.length ? (
+          <ul className="mt-2 space-y-1 text-xs text-muted">
+            {auditRows.map((row) => (
+              <li key={row.id}>
+                {row.created_at.slice(0, 19).replace("T", " ")} · {row.action} · {row.resource_id.slice(0, 8)}…
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-muted">No payout audit rows yet.</p>
+        )}
+      </div>
     </section>
   );
 }
@@ -363,6 +394,10 @@ async function FinanceDesk({ locale }: { locale: string }) {
         <h2 className="font-serif text-2xl">Payment provider</h2>
         <p>
           Provider: {provider.provider} · checkout {provider.enabled ? "enabled" : "disabled"} · payment_mode: {paymentMode}
+        </p>
+        <p className="text-muted">
+          Public key: {provider.publicKeyConfigured ? "set" : "missing"} · webhook signing secret (whsec_):{" "}
+          {provider.webhookSigningSecretConfigured ? "set" : "missing"}
         </p>
         <p className="text-muted">{provider.reason}</p>
         <p className="text-muted">

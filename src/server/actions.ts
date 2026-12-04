@@ -785,7 +785,8 @@ export async function paystackCheckoutAction(form: FormData): Promise<void> {
     const headerStore = await headers();
     const host = headerStore.get("x-forwarded-host") || headerStore.get("host") || "127.0.0.1:3000";
     const proto = headerStore.get("x-forwarded-proto") || "http";
-    const callbackUrl = `${proto}://${host}/${locale}/payments/return`;
+    // Prefer stable API callback alias; return page still verifies via Paystack API (never marks paid alone).
+    const callbackUrl = `${proto}://${host}/api/v1/payments/callback?locale=${encodeURIComponent(locale)}`;
     const result = await initializePaystackPayment({
       email: user.email,
       amountCents: payable.amountCents,
