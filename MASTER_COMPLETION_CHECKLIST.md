@@ -35,7 +35,7 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 | Search filters + empty states | DONE | `search/page.tsx` |
 | Analytics / email / SEO / security | DONE | Collect endpoint, robots/sitemap noindex, OAuth gated |
 | E2E 28 journeys | TESTED | Service-level SQLite suite `tests/wave3-journeys.test.ts` covers all 28 master journeys (register→analytics) via real server modules; unpaid/complimentary only — never invents paid. Evidence: `npx tsx --test tests/wave3-journeys.test.ts` 10/10 + `npm test` 174/174 (~57s). Gaps: headed browser matrix; live Paystack sandbox charge for journeys 8 & 23 (BLOCKED on secrets); orphan business “claim” API absent (owner register + admin verify covered instead) |
-| Production deploy + smoke | VERIFIED | Deploy `b46985a0`; health users=19; auth logo/Welcome Back; payments disabled honestly |
+| Production deploy + smoke | VERIFIED | Deploy `b372db6a` / follow-up; health users=19; auth logo/Welcome Back; payments disabled honestly |
 
 ## Owner blockers
 
