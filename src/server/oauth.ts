@@ -18,6 +18,29 @@ export type OAuthProfile = {
 };
 
 /**
+ * Public site origin for browser redirects.
+ * Railway (and similar proxies) make `request.url` look like `http://localhost:8080`,
+ * so redirects must prefer `NEXT_PUBLIC_SITE_URL` / forwarded headers.
+ */
+export function publicSiteOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) return configured;
+  const forwardedHost = (request.headers.get("x-forwarded-host") || "").split(",")[0]?.trim();
+  const host = forwardedHost || request.headers.get("host") || new URL(request.url).host;
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim();
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  const proto = protoHeader || (local ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+/** Build an absolute public URL for a path (leading slash optional). */
+export function publicSiteUrl(request: Request, path: string): URL {
+  const origin = publicSiteOrigin(request);
+  const normalised = path.startsWith("/") ? path : `/${path}`;
+  return new URL(normalised, `${origin}/`);
+}
+
+/**
  * Parse provider callback `state` (`locale.nonce`). Rejects empty / multi-dot / blank nonce.
  * Unknown locale parts fall back to `en` (matches prior callback behaviour).
  */

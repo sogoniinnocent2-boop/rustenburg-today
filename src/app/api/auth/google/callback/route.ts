@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeGoogleCode } from "@/server/google";
 import { ensureReady } from "@/server/init";
-import { acceptOAuthProfile, completeOAuthLink, parseOAuthCallbackState } from "@/server/oauth";
+import { acceptOAuthProfile, completeOAuthLink, parseOAuthCallbackState, publicSiteUrl } from "@/server/oauth";
 
 export const runtime = "nodejs";
 
@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   const parsed = parseOAuthCallbackState(url.searchParams.get("state") || "");
   const locale = parsed?.locale || "en";
   const back = (message: string, path = `/auth/sign-in`) =>
-    NextResponse.redirect(new URL(`/${locale}${path}?error=${encodeURIComponent(message)}`, request.url));
+    NextResponse.redirect(publicSiteUrl(request, `/${locale}${path}?error=${encodeURIComponent(message)}`));
   if (url.searchParams.get("error")) return back("Google sign-in was cancelled");
   const expected = request.cookies.get("rt_google_state")?.value;
   if (!parsed?.nonce || !expected || parsed.nonce !== expected) return back("This Google sign-in expired. Start again.");
@@ -28,7 +28,9 @@ export async function GET(request: NextRequest) {
     const linkTicket = request.cookies.get("rt_oauth_link")?.value;
     if (linkTicket) {
       completeOAuthLink(linkTicket, "google", shared);
-      const response = NextResponse.redirect(new URL(`/${locale}/account/security?notice=${encodeURIComponent("Google linked")}`, request.url));
+      const response = NextResponse.redirect(
+        publicSiteUrl(request, `/${locale}/account/security?notice=${encodeURIComponent("Google linked")}`),
+      );
       response.cookies.set("rt_google_state", "", { path: "/", maxAge: 0 });
       response.cookies.set("rt_oauth_link", "", { path: "/", maxAge: 0 });
       return response;
@@ -38,7 +40,7 @@ export async function GET(request: NextRequest) {
       userAgent: request.headers.get("user-agent") || undefined,
     });
     const next = result.next === "profile" ? `/${locale}/auth/google-profile` : `/${locale}`;
-    const response = NextResponse.redirect(new URL(next, request.url));
+    const response = NextResponse.redirect(publicSiteUrl(request, next));
     response.cookies.set("rt_session", result.cookie, {
       httpOnly: true,
       sameSite: "lax",

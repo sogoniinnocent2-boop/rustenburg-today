@@ -23,6 +23,7 @@ import {
   completeOAuthProfile,
   listOAuthProviders,
   parseOAuthCallbackState,
+  publicSiteOrigin,
   unlinkOAuthProvider,
 } from "../src/server/oauth";
 import { aiStatus } from "../src/server/ai";
@@ -56,6 +57,23 @@ test("google apple and facebook stay closed and hide when unconfigured", async (
   assert.equal(facebook.status, 307);
   assert.match(facebook.headers.get("location") || "", /\/tn\/auth\/sign-in/);
   assert.match(decodeURIComponent(facebook.headers.get("location") || ""), /Facebook sign-in is not configured/);
+});
+
+test("OAuth not-configured redirects prefer NEXT_PUBLIC_SITE_URL over proxy localhost", async () => {
+  const previous = process.env.NEXT_PUBLIC_SITE_URL;
+  process.env.NEXT_PUBLIC_SITE_URL = "https://www.rustenburgtoday.co.za";
+  try {
+    const proxyRequest = new Request("http://localhost:8080/api/auth/google?locale=en");
+    assert.equal(publicSiteOrigin(proxyRequest), "https://www.rustenburgtoday.co.za");
+    const google = await googleStart(new NextRequest("http://localhost:8080/api/auth/google?locale=en"));
+    const location = google.headers.get("location") || "";
+    assert.equal(google.status, 307);
+    assert.match(location, /^https:\/\/www\.rustenburgtoday\.co\.za\/en\/auth\/sign-in/);
+    assert.doesNotMatch(location, /localhost:8080/);
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_SITE_URL;
+    else process.env.NEXT_PUBLIC_SITE_URL = previous;
+  }
 });
 
 test("OAuth callback state parsing rejects blank multi-dot and mismatched cookie nonce", async () => {

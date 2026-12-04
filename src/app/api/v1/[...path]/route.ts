@@ -23,6 +23,7 @@ import { readUpload } from "@/server/uploads";
 import { get } from "@/server/db";
 import { AppError } from "@/server/errors";
 import { latestPoint, mySafety, raiseSos, recordPoint, startSharing } from "@/server/safetrack";
+import { publicSiteOrigin } from "@/server/oauth";
 import { collectPublicAnalytics, rateLimit } from "@/server/store";
 
 export const runtime = "nodejs";
@@ -116,18 +117,6 @@ function originAllowed(request: Request): boolean {
   const host = request.headers.get("host");
   if (!origin || !host) return false;
   return new URL(origin).host === host;
-}
-
-/** Public site origin for redirects — Railway proxies make request.url look like localhost. */
-function publicSiteOrigin(request: Request): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
-  if (configured && /^https?:\/\//i.test(configured)) return configured;
-  const forwardedHost = (request.headers.get("x-forwarded-host") || "").split(",")[0]?.trim();
-  const host = forwardedHost || request.headers.get("host") || new URL(request.url).host;
-  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim();
-  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
-  const proto = protoHeader || (local ? "http" : "https");
-  return `${proto}://${host}`;
 }
 
 export async function GET(request: Request, context: { params: Promise<{ path: string[] }> }) {

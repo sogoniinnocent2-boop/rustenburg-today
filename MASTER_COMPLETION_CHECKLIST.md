@@ -1,8 +1,10 @@
 # Rustenburg Today — Master completion checklist
 
-**Baseline production:** Wave 1 @ `8e1b2df` / Railway `825fcfd4`  
-**Wave 3/4 GitHub main:** advancing (see `git log`)  
-**Latest verified Railway deploy:** `211b7885` SUCCESS (pre–Wave 4 commits)  
+**Baseline production (pre–Wave 4):** GitHub `main @ f45df6d` / Railway `211b7885`  
+**Wave 4 GitHub main:** `109d5d8`  
+**Latest verified Railway deploy:** `5c970278` SUCCESS (2026-12-04; HEAD `109d5d8`)  
+**Database:** users=19 preserved (`/api/v1/health`)  
+**Tests:** 181/181 passing  
 **Rule:** Update status with evidence. Never mark VERIFIED without smoke proof.
 
 Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFIED` · `BLOCKED`
@@ -42,7 +44,7 @@ Statuses: `TODO` · `IN_PROGRESS` · `DONE` · `TESTED` · `DEPLOYED` · `VERIFI
 | Editorial readiness probe | DONE | `docs/EDITORIAL_READINESS.md` + `scripts/editorial-readiness.mjs` |
 | Owner handover | DONE | `OWNER_LAUNCH_HANDOVER.md` (Paystack / OAuth / BACKUP_S3 env names + verification) |
 | 32-desk isolation | TESTED | Prior department suite (manageableSections=32) |
-| Production Wave 4 deploy | TODO | Parent deploys after push (this wave does not `railway deploy`) |
+| Production Wave 4 deploy | VERIFIED | Railway `5c970278` SUCCESS; smoke: health users=19; payments `provider:none`; private 307; Welcome Back auth |
 
 ## Owner blockers (launch dependencies)
 

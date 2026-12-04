@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeAppleCode } from "@/server/apple";
 import { ensureReady } from "@/server/init";
-import { acceptOAuthProfile, parseOAuthCallbackState } from "@/server/oauth";
+import { acceptOAuthProfile, parseOAuthCallbackState, publicSiteUrl } from "@/server/oauth";
 
 export const runtime = "nodejs";
 
@@ -20,7 +20,8 @@ export async function GET(request: NextRequest) {
 async function finish(request: NextRequest, state: string, code: string, error: string, userJson: string) {
   const parsed = parseOAuthCallbackState(state);
   const locale = parsed?.locale || "en";
-  const back = (message: string) => NextResponse.redirect(new URL(`/${locale}/auth/sign-in?error=${encodeURIComponent(message)}`, request.url));
+  const back = (message: string) =>
+    NextResponse.redirect(publicSiteUrl(request, `/${locale}/auth/sign-in?error=${encodeURIComponent(message)}`));
   if (error) return back("Apple sign-in was cancelled");
   const expected = request.cookies.get("rt_apple_state")?.value;
   if (!parsed?.nonce || !expected || parsed.nonce !== expected) return back("This Apple sign-in expired. Start again.");
@@ -33,7 +34,7 @@ async function finish(request: NextRequest, state: string, code: string, error: 
       userAgent: request.headers.get("user-agent") || undefined,
     });
     const next = result.next === "profile" ? `/${locale}/auth/google-profile` : `/${locale}`;
-    const response = NextResponse.redirect(new URL(next, request.url));
+    const response = NextResponse.redirect(publicSiteUrl(request, next));
     response.cookies.set("rt_session", result.cookie, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 14 * 24 * 60 * 60 });
     response.cookies.set("rt_apple_state", "", { path: "/", maxAge: 0 });
     return response;
