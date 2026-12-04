@@ -259,7 +259,29 @@ export default async function DetailPage({
         <PageIntro locale={locale} title={String(product.title)} summary={String(product.description)} disclaimer={t(locale, "disclaimer.payments")} />
         <p className="font-serif text-3xl"><Money cents={Number(product.price_cents)} /></p>
         <div className="mt-4 grid gap-3">{(product.images as Array<{ image_url: string }>).map((image) => <Still key={image.image_url} src={image.image_url} alt={String(product.title)} />)}</div>
-        {user ? <form action={orderAction} className="mt-4 max-w-md space-y-3"><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="slug" value={slug} /><Field label={t(locale, "price")}><input className={control} name="quantity" defaultValue="1" /></Field><button className={button}>{t(locale, "order")}</button></form> : <Link href={localePath(locale, "/auth/sign-in")}>{t(locale, "signIn")}</Link>}
+        {user ? (
+          <form action={orderAction} className="mt-4 max-w-md space-y-3">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="id" value={String(product.id)} />
+            <input type="hidden" name="slug" value={slug} />
+            <Field label="Quantity">
+              <input className={control} name="quantity" type="number" min={1} max={20} defaultValue="1" />
+            </Field>
+            <Field label="Fulfilment">
+              <select name="fulfilment" className={control} defaultValue="collection">
+                <option value="collection">Collection</option>
+                <option value="delivery">Delivery</option>
+              </select>
+            </Field>
+            <Field label="Notes">
+              <textarea name="notes" className={control} rows={2} />
+            </Field>
+            <button className={button}>{t(locale, "order")} (unpaid until verified)</button>
+            <p className="text-xs text-muted">Creates an unpaid order. Pay from Account → Orders only when Paystack is configured — never marked paid here.</p>
+          </form>
+        ) : (
+          <Link href={localePath(locale, "/auth/sign-in")}>{t(locale, "signIn")}</Link>
+        )}
         {user ? (
           <form action={cartAction} className="mt-3 flex flex-wrap items-end gap-2">
             <HiddenLocale locale={locale} />

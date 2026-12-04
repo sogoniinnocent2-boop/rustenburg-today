@@ -1,20 +1,41 @@
 import { notFound, redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
-import { HiddenLocale, Notice, PageIntro, button } from "@/components/chrome";
+import { HiddenLocale, Money, Notice, PageIntro, button } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { currentUser } from "@/server/session";
 import { all, get } from "@/server/db";
 import { backupAction, moderateAction, reviewNewsAction } from "@/server/actions";
 import { CityAdmin, adminDeskLinks, adminTabs } from "@/components/city-admin";
 import { modules } from "@/server/city";
+import { coverageBySection } from "@/server/departments";
+import { paymentProviderStatus } from "@/server/payments";
 
 export const metadata = { robots: { index: false, follow: false } };
+
+function humanizeAdminNotice(notice?: string, count?: string, total?: string): string | undefined {
+  if (!notice) return undefined;
+  if (notice === "staff-created") return "Department staff account created. One-time password file is under data/ — share it securely and ask them to change it under Account → Security.";
+  if (notice === "assigned") return "Department assignment saved.";
+  if (notice === "assigned-all") {
+    const added = count ? Number(count) : NaN;
+    const desks = total ? Number(total) : NaN;
+    if (Number.isFinite(added) && Number.isFinite(desks)) {
+      return `Assigned ${added} new desk${added === 1 ? "" : "s"} (of ${desks} manageable). Existing assignments were left in place.`;
+    }
+    return "All manageable desks assigned to that account where missing.";
+  }
+  if (notice === "revoked") return "Department assignment revoked.";
+  return notice;
+}
 
 export default async function AdminPage({
   params,
   searchParams,
 }: {
   params: Promise<{ locale: string; tab?: string[] }>;
-  searchParams: Promise<{ error?: string; notice?: string; q?: string; preview?: string; status?: string; department?: string; page?: string; edit?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; q?: string; preview?: string; status?: string; department?: string; page?: string; edit?: string; count?: string; total?: string }>;
 }) {
   const { locale, tab } = await params;
   const query = await searchParams;
@@ -37,12 +58,35 @@ export default async function AdminPage({
     listings: count("SELECT COUNT(*) as count FROM products WHERE listing_status = 'published'"),
     jobs: count("SELECT COUNT(*) as count FROM jobs WHERE status = 'published'"),
     events: count("SELECT COUNT(*) as count FROM events WHERE status = 'published'"),
+    unpaidOrders: count("SELECT COUNT(*) as count FROM marketplace_orders WHERE payment_status = 'unpaid'"),
+    ticketOrders: count("SELECT COUNT(*) as count FROM ticket_orders WHERE payment_status = 'paid'"),
   };
+  const deskCoverage = coverageBySection();
+  const desksUnassigned = deskCoverage.filter((row) => row.editors === 0).length;
+  const recentOrders = all<{ id: string; payment_status: string; order_status: string; total_cents: number }>(
+    "SELECT id, payment_status, order_status, total_cents FROM marketplace_orders ORDER BY created_at DESC LIMIT 20",
+  );
+  const paystack = paymentProviderStatus();
+  const pendingWork =
+    counts.pendingArticles +
+    counts.reports +
+    counts.unpaidOrders +
+    count("SELECT COUNT(*) as count FROM role_requests WHERE status = 'pending'") +
+    desksUnassigned;
   return (
-    <div>
-      <PageIntro locale={locale} title={t(locale, "admin")} summary={active} />
-      <Notice error={query.error} notice={query.notice} />
-      <nav className="mb-6 flex flex-wrap gap-2 text-sm" aria-label="City desks"><a className={`rounded-full px-3 py-1 ${active === "dashboard" ? "bg-[#101827] text-[#F5F7FA]" : "bg-white"}`} href={`/${locale}/admin`}>Dashboard</a>{adminDeskLinks.map(([key, label]) => <a key={key} className="rounded-full bg-white px-3 py-1" href={`/${locale}/admin/${key}`}>{label}</a>)}</nav>
+    <div className="surface-dashboard space-y-6 p-4 md:p-6">
+      <PageIntro locale={locale} title={t(locale, "admin")} summary={active === "dashboard" ? "Live SQLite aggregates — empty queues stay empty until real work arrives." : active} />
+      <Notice error={query.error} notice={humanizeAdminNotice(query.notice, query.count, query.total)} />
+      <nav className="flex flex-wrap gap-2 text-sm" aria-label="City desks">
+        <a className={`rounded-full px-3 py-1 ${active === "dashboard" ? "bg-[#101827] text-[#F5F7FA]" : "bg-white"}`} href={`/${locale}/admin`}>
+          Dashboard
+        </a>
+        {adminDeskLinks.map(([key, label]) => (
+          <a key={key} className={`rounded-full px-3 py-1 ${active === key ? "bg-[#101827] text-[#F5F7FA]" : "bg-white"}`} href={`/${locale}/admin/${key}`}>
+            {label}
+          </a>
+        ))}
+      </nav>
       {active !== "dashboard" ? (
         <CityAdmin
           locale={locale}
@@ -55,25 +99,102 @@ export default async function AdminPage({
           editId={query.edit}
         />
       ) : (
-      <>
-      <div className="mb-8 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {Object.entries(counts).map(([key, value]) => <div key={key} className="rounded-2xl bg-white p-4 dark:bg-white/5"><p className="text-xs uppercase text-muted">{key}</p><p className="font-serif text-3xl">{value}</p></div>)}
-      </div>
-      <Queue title="Articles in review" rows={all("SELECT id, slug as title FROM articles WHERE status = 'in_review' LIMIT 20")} kind="article" locale={locale} />
-      <Queue title="Businesses" rows={all("SELECT id, name as title FROM businesses WHERE status = 'pending' LIMIT 20")} kind="business" locale={locale} />
-      <Queue title="Listings" rows={all("SELECT id, title FROM products WHERE listing_status IN ('pending', 'unpublished') LIMIT 20")} kind="product" locale={locale} />
-      <Queue title="Published listings" rows={all("SELECT id, title FROM products WHERE listing_status = 'published' LIMIT 20")} kind="product" locale={locale} actions={[{ value: "unpublish", label: "Unpublish" }, { value: "no", label: "Remove" }]} />
-      <Queue title="Campaigns" rows={all("SELECT id, title FROM advertising_campaigns WHERE approval_status = 'pending' LIMIT 20")} kind="campaign" locale={locale} />
-      <Queue title="Jobs" rows={all("SELECT id, title FROM jobs WHERE status = 'pending' LIMIT 20")} kind="job" locale={locale} />
-      <Queue title="Events" rows={all("SELECT id, title FROM events WHERE status = 'pending' LIMIT 20")} kind="event" locale={locale} />
-      <Queue title="Role applications" rows={all("SELECT r.id, r.role_name || ' · ' || p.username as title FROM role_requests r JOIN profiles p ON p.user_id = r.user_id WHERE r.status = 'pending' ORDER BY r.created_at LIMIT 20")} kind="role-request" locale={locale} />
-      <section className="mb-6"><h2 className="font-serif text-2xl">Recent orders</h2><ul className="mt-2 space-y-2">{all<{ id: string; payment_status: string; order_status: string; total_cents: number }>("SELECT id, payment_status, order_status, total_cents FROM marketplace_orders ORDER BY created_at DESC LIMIT 20").map((order) => <li key={order.id} className="rounded-2xl bg-white px-4 py-3 text-sm dark:bg-white/5">{order.payment_status} · {order.order_status} · {order.total_cents} cents</li>)}</ul><p className="mt-2 text-sm">An order stays unpaid until a signed payment webhook. This desk cannot mark one paid.</p></section>
-      <Queue title="Reports" rows={all("SELECT id, reason as title FROM content_reports WHERE status = 'open' LIMIT 20")} kind="report" locale={locale} />
-      <Queue title="Creator posts" rows={all("SELECT id, title FROM creator_posts WHERE status = 'pending' LIMIT 20")} kind="creator" locale={locale} />
-      <Queue title="Reward offers" rows={all("SELECT id, title FROM rewards_offers WHERE status = 'pending' LIMIT 20")} kind="reward" locale={locale} />
-      <Queue title="Directory submissions" rows={pendingDirectories()} kind="module" locale={locale} />
-      <form action={backupAction} className="mt-8"><HiddenLocale locale={locale} /><button className={button}>{t(locale, "backup")}</button></form>
-      </>
+        <>
+          <section className="glass-card space-y-2 p-4">
+            <SectionHeading title="Payments readiness" as="h3" summary="Live charges stay gated until Railway secrets are present. Values below never expose secrets." />
+            <div className="flex flex-wrap gap-2">
+              <StatusPill tone={paystack.secretKeyConfigured ? "accent" : "warn"}>
+                {paystack.secretKeyConfigured ? "PAYSTACK_SECRET_KEY set" : "PAYSTACK_SECRET_KEY missing"}
+              </StatusPill>
+              <StatusPill tone={paystack.webhookSigningSecretConfigured ? "accent" : "warn"}>
+                {paystack.webhookSigningSecretConfigured ? "Webhook secret set" : "PAYSTACK_WEBHOOK_SECRET missing"}
+              </StatusPill>
+              <StatusPill tone={paystack.enabled ? "brand" : "neutral"}>{paystack.enabled ? "Charges enabled" : "Charges disabled"}</StatusPill>
+              <StatusPill tone="champagne">
+                {paystack.provider} · {paystack.mode}
+              </StatusPill>
+            </div>
+            <p className="text-sm text-muted">{paystack.reason}</p>
+          </section>
+
+          <section className="glass-card space-y-3 p-4">
+            <SectionHeading
+              title="Attention"
+              as="h3"
+              summary="Pending counts only — zero means clear, not missing data."
+            />
+            <div className="flex flex-wrap gap-2">
+              <StatusPill tone={pendingWork ? "warn" : "accent"}>{pendingWork ? `${pendingWork} items need review` : "No pending attention items"}</StatusPill>
+              <StatusPill tone={counts.pendingArticles ? "warn" : "neutral"}>{counts.pendingArticles} articles in review</StatusPill>
+              <StatusPill tone={counts.reports ? "warn" : "neutral"}>{counts.reports} open reports</StatusPill>
+              <StatusPill tone={counts.unpaidOrders ? "warn" : "neutral"}>{counts.unpaidOrders} unpaid orders</StatusPill>
+              <StatusPill tone={desksUnassigned ? "warn" : "accent"}>
+                {desksUnassigned
+                  ? `${desksUnassigned} desk${desksUnassigned === 1 ? "" : "s"} without staff`
+                  : "All desks have an editor"}
+              </StatusPill>
+            </div>
+            {desksUnassigned ? (
+              <p className="text-sm">
+                Prefer one central login over inventing dozens of passwords:{" "}
+                <a className="font-semibold text-emerald" href={`/${locale}/admin/departments`}>
+                  Departments → Assign all desks
+                </a>
+                .
+              </p>
+            ) : null}
+          </section>
+
+          <SectionHeading title="Platform totals" as="h2" summary="Active users, published content, and paid ticket orders from SQLite." />
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-5">
+            {Object.entries(counts).map(([key, value]) => (
+              <div key={key} className="glass-card reveal space-y-2 p-4">
+                <StatusPill tone={key.startsWith("pending") || key === "reports" || key === "unpaidOrders" ? (value ? "warn" : "neutral") : "champagne"}>
+                  {key}
+                </StatusPill>
+                <p className="font-serif text-3xl text-forest dark:text-cloud">{value}</p>
+              </div>
+            ))}
+          </div>
+
+          <SectionHeading title="Moderation queues" as="h2" summary="Queues with nothing pending stay hidden. Declining or publishing uses the existing moderate actions." />
+          <Queue title="Articles in review" rows={all("SELECT id, slug as title FROM articles WHERE status = 'in_review' LIMIT 20")} kind="article" locale={locale} />
+          <Queue title="Businesses" rows={all("SELECT id, name as title FROM businesses WHERE status = 'pending' LIMIT 20")} kind="business" locale={locale} />
+          <Queue title="Listings" rows={all("SELECT id, title FROM products WHERE listing_status IN ('pending', 'unpublished') LIMIT 20")} kind="product" locale={locale} />
+          <Queue title="Published listings" rows={all("SELECT id, title FROM products WHERE listing_status = 'published' LIMIT 20")} kind="product" locale={locale} actions={[{ value: "unpublish", label: "Unpublish" }, { value: "no", label: "Remove" }]} />
+          <Queue title="Campaigns" rows={all("SELECT id, title FROM advertising_campaigns WHERE approval_status = 'pending' LIMIT 20")} kind="campaign" locale={locale} />
+          <Queue title="Jobs" rows={all("SELECT id, title FROM jobs WHERE status = 'pending' LIMIT 20")} kind="job" locale={locale} />
+          <Queue title="Events" rows={all("SELECT id, title FROM events WHERE status = 'pending' LIMIT 20")} kind="event" locale={locale} />
+          <Queue title="Role applications" rows={all("SELECT r.id, r.role_name || ' · ' || p.username as title FROM role_requests r JOIN profiles p ON p.user_id = r.user_id WHERE r.status = 'pending' ORDER BY r.created_at LIMIT 20")} kind="role-request" locale={locale} />
+
+          <section className="glass-card space-y-3 p-4">
+            <SectionHeading title="Recent marketplace orders" as="h3" summary="An order stays unpaid until a signed payment webhook. This desk cannot mark one paid." />
+            {recentOrders.length ? (
+              <ul className="space-y-2">
+                {recentOrders.map((order) => (
+                  <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/70 px-4 py-3 text-sm dark:bg-white/5">
+                    <span className="flex flex-wrap gap-2">
+                      <StatusPill tone={order.payment_status === "paid" ? "accent" : "warn"}>{order.payment_status}</StatusPill>
+                      <StatusPill tone="champagne">{order.order_status}</StatusPill>
+                    </span>
+                    <Money cents={order.total_cents} />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState locale={locale} title="No marketplace orders yet" hint="Orders appear after buyers checkout. Counts above stay at zero until then." />
+            )}
+          </section>
+
+          <Queue title="Reports" rows={all("SELECT id, reason as title FROM content_reports WHERE status = 'open' LIMIT 20")} kind="report" locale={locale} />
+          <Queue title="Creator posts" rows={all("SELECT id, title FROM creator_posts WHERE status = 'pending' LIMIT 20")} kind="creator" locale={locale} />
+          <Queue title="Reward offers" rows={all("SELECT id, title FROM rewards_offers WHERE status = 'pending' LIMIT 20")} kind="reward" locale={locale} />
+          <Queue title="Directory submissions" rows={pendingDirectories()} kind="module" locale={locale} />
+          <form action={backupAction} className="pt-2">
+            <HiddenLocale locale={locale} />
+            <button className={button}>{t(locale, "backup")}</button>
+          </form>
+        </>
       )}
     </div>
   );
@@ -94,11 +215,14 @@ function Queue({ title, rows, kind, locale, actions }: { title: string; rows: Ar
   const action = kind === "article" ? reviewNewsAction : moderateAction;
   const choices = actions || (kind === "article" ? [{ value: "publish", label: t(locale, "publish") }] : [{ value: "yes", label: t(locale, "publish") }, { value: "no", label: "Decline" }]);
   return (
-    <section className="mb-6">
-      <h2 className="font-serif text-2xl">{title}</h2>
-      <ul className="mt-2 space-y-2">
+    <section className="mb-2 glass-card space-y-3 p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-serif text-2xl">{title}</h2>
+        <StatusPill tone="warn">{rows.length} pending</StatusPill>
+      </div>
+      <ul className="space-y-2">
         {rows.map((row) => (
-          <li key={String(row.id)} className="flex items-center justify-between gap-3 rounded-2xl bg-white px-4 py-3 dark:bg-white/5">
+          <li key={String(row.id)} className="flex items-center justify-between gap-3 rounded-2xl bg-white/70 px-4 py-3 dark:bg-white/5">
             <span>{String(row.title)}</span>
             <div className="flex gap-2">
               {choices.map((choice) => (

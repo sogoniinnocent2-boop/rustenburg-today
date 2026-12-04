@@ -678,7 +678,7 @@ export async function businessAction(form: FormData): Promise<void> {
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
     registerBusiness(user, { name: text(form, "name"), description: text(form, "description"), categorySlug: text(form, "category"), phone: text(form, "phone"), address: text(form, "address"), website: text(form, "website") });
-    redirect(`/${locale}/account/business?notice=pending`);
+    redirect(`/${locale}/account/listings?notice=pending`);
   } catch (error) {
     fail(locale, "/business/new", error);
   }

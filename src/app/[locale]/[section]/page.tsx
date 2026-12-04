@@ -4,10 +4,12 @@ import { localePath, t } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
 import { divisionForSlug } from "@/lib/divisions";
 import { Empty, HiddenLocale, Money, PageIntro, StoryCard, When, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PaymentGateNotice } from "@/components/paystack-pay";
 import { listCorrections, listDepartmentStories } from "@/server/editorial";
 import { listDrafts, listPosts } from "@/server/community";
 import { listPodcasts, listVideos, listTalent, radioDesk } from "@/server/media";
-import { adProducts, listBusinesses, listProducts } from "@/server/commerce";
+import { adProducts, businessCategories, listBusinesses, listProducts, marketplaceCategories } from "@/server/commerce";
 import { listCourses, listCreatorPosts, listEvents, listFixtures, listJobs, listRecords, moduleKeyForSection, publicMap, standings } from "@/server/city";
 import { listGroups } from "@/server/platform";
 import { radioState, wireDesk } from "@/server/citydesk";
@@ -18,7 +20,7 @@ import { RadioMini } from "@/components/radio-mini";
 import { deskAction, groupAction, jobAlertAction, postAction } from "@/server/actions";
 import { askCity, buildBriefing } from "@/server/engage";
 import { aiStatus } from "@/server/ai";
-import { paymentProviderStatus } from "@/server/payments";
+import { platformFeeSummary } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
@@ -34,6 +36,17 @@ const ANALYTICS_SECTIONS = new Set([
   "schools",
   "education",
   "news",
+]);
+
+/** Catalogue commerce surfaces — do not interleave department news/wires as if they were listings. */
+const CATALOGUE_SECTIONS = new Set([
+  "business",
+  "marketplace",
+  "advertising",
+  "property",
+  "events",
+  "jobs",
+  "tickets",
 ]);
 
 export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string; kind?: string }> }) {
@@ -55,8 +68,8 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
         <Link className="rounded-full bg-emerald px-4 py-2 font-semibold text-white" href={localePath(locale, `/${section}/new`)}>{t(locale, "create")}</Link>
         {section === "news" ? newsNavCategories().map((category) => <Link key={category.slug} className="rounded-full border px-3 py-2" href={localePath(locale, `/news/${category.slug}`)}>{category.name}</Link>) : null}
       </div>
-      {section !== "news" ? <DepartmentStories locale={locale} section={section} /> : null}
-      {section !== "news" ? <DepartmentWires locale={locale} section={section} /> : null}
+      {section !== "news" && !CATALOGUE_SECTIONS.has(section) ? <DepartmentStories locale={locale} section={section} /> : null}
+      {section !== "news" && !CATALOGUE_SECTIONS.has(section) ? <DepartmentWires locale={locale} section={section} /> : null}
       <SectionBody locale={locale} section={section} userId={user?.id || null} isMinor={Boolean(user?.isMinor)} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} kind={query.kind} />
     </div>
   );
@@ -276,20 +289,42 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
   }
   if (section === "talent") return grid(locale, listTalent(category), (item) => ({ href: `/talent/${item.id}`, title: String(item.stage_name), excerpt: String(item.biography), meta: String(item.talent_category) }));
   if (section === "marketplace") {
-    const payments = paymentProviderStatus();
+    const fees = platformFeeSummary();
+    const products = listProducts({ q, category });
+    const categories = marketplaceCategories();
     return (
       <div className="space-y-4">
-        {!payments.enabled ? (
-          <p className="glass-card p-4 text-sm" role="status">
-            Card and wallet checkout is not active yet ({payments.reason}) Listings can be browsed; paid checkout stays off until a payment provider is configured and verified.
-          </p>
-        ) : null}
-        <p className="text-sm">
+        <PaymentGateNotice />
+        <p className="text-sm text-muted">
+          Platform commission after verified payment: {fees.marketplaceCommissionPercent}% ({fees.marketplaceCommissionBps} bps). Seller net is recorded as an owed payout stub — never auto-paid.
+        </p>
+        <p className="flex flex-wrap gap-3 text-sm">
           <Link className="font-semibold" href={localePath(locale, "/cart")}>
             Open cart
           </Link>
+          <Link className="font-semibold" href={localePath(locale, "/marketplace/new")}>
+            List a product
+          </Link>
         </p>
-        {grid(locale, listProducts({ q, category }), (item) => ({ href: `/marketplace/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: formatRand(item.price_cents) }))}
+        {categories.length ? (
+          <p className="flex flex-wrap gap-2 text-sm">
+            <Link className={`rounded-full border px-3 py-1 ${!category ? "font-semibold" : ""}`} href={localePath(locale, "/marketplace")}>All</Link>
+            {categories.map((row) => (
+              <Link key={row.slug} className={`rounded-full border px-3 py-1 ${category === row.slug ? "font-semibold" : ""}`} href={localePath(locale, `/marketplace?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
+            ))}
+          </p>
+        ) : null}
+        {products.length
+          ? grid(locale, products, (item) => ({ href: `/marketplace/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: formatRand(item.price_cents) }))
+          : (
+            <EmptyState
+              locale={locale}
+              title="No marketplace listings yet"
+              hint="Published products appear here. Checkout creates unpaid orders only — paid status needs provider verification."
+              createHref="/marketplace/new"
+              createLabel="List a product"
+            />
+          )}
       </div>
     );
   }
@@ -351,9 +386,72 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
     );
   }
   if (section === "learn") return grid(locale, listCourses(), (item) => ({ href: `/learn/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: Number(item.price_cents) ? formatRand(item.price_cents) : t(locale, "free") }));
-  if (section === "events") return grid(locale, listEvents(), (item) => ({ href: `/events/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: String(item.start_at).slice(0, 16) }));
-  if (section === "business") return grid(locale, listBusinesses(category), (item) => ({ href: `/business/${item.slug}`, title: String(item.name), excerpt: String(item.description), meta: item.verification_status === "verified" ? "Verified" : t(locale, "unverified") }));
-  if (section === "advertising") return grid(locale, adProducts(), (item) => ({ href: "/advertising/new", title: String(item.name), excerpt: String(item.description), meta: formatRand(item.price_cents) }));
+  if (section === "events") {
+    const events = listEvents();
+    return events.length
+      ? grid(locale, events, (item) => ({ href: `/events/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: String(item.start_at).slice(0, 16) }))
+      : (
+        <EmptyState
+          locale={locale}
+          title="No published events yet"
+          hint="Organisers publish events here. Tickets are reserved unpaid until Paystack verifies a charge (or free tickets issue immediately)."
+          createHref="/events/new"
+          createLabel="Create an event"
+        />
+      );
+  }
+  if (section === "business") {
+    const rows = listBusinesses(category);
+    const categories = businessCategories();
+    return (
+      <div className="space-y-4">
+        <p className="text-sm text-muted">
+          Only verified published businesses appear below — not news wires or department headlines.
+        </p>
+        {categories.length ? (
+          <p className="flex flex-wrap gap-2 text-sm">
+            <Link className={`rounded-full border px-3 py-1 ${!category ? "font-semibold" : ""}`} href={localePath(locale, "/business")}>All</Link>
+            {categories.map((row) => (
+              <Link key={row.slug} className={`rounded-full border px-3 py-1 ${category === row.slug ? "font-semibold" : ""}`} href={localePath(locale, `/business?category=${encodeURIComponent(row.slug)}`)}>{row.name}</Link>
+            ))}
+          </p>
+        ) : null}
+        {rows.length
+          ? grid(locale, rows, (item) => ({ href: `/business/${item.slug}`, title: String(item.name), excerpt: String(item.description), meta: item.verification_status === "verified" ? "Verified" : t(locale, "unverified") }))
+          : (
+            <EmptyState
+              locale={locale}
+              title="No businesses in the directory yet"
+              hint="Register a local business. It stays pending until verification — news stories are never listed as businesses."
+              createHref="/business/new"
+              createLabel="Register a business"
+            />
+          )}
+      </div>
+    );
+  }
+  if (section === "advertising") {
+    const products = adProducts();
+    return (
+      <div className="space-y-4">
+        <PaymentGateNotice />
+        <p className="text-sm text-muted">
+          Campaigns stay submitted and unpaid until an administrator approves them and Paystack verifies payment (or an admin waives payment). This catalogue never invents a live paid campaign.
+        </p>
+        {products.length
+          ? grid(locale, products, (item) => ({ href: "/advertising/new", title: String(item.name), excerpt: String(item.description), meta: formatRand(item.price_cents) }))
+          : (
+            <EmptyState
+              locale={locale}
+              title="No advertising products listed"
+              hint="Placement products appear here once configured. Submit a campaign from Create when products exist."
+              createHref="/advertising/new"
+              createLabel="Start a campaign"
+            />
+          )}
+      </div>
+    );
+  }
   if (section === "map") return <MapView locale={locale} signedIn={Boolean(userId)} points={publicMap().map((point) => ({ id: String(point.id), title: String(point.title), summary: String(point.summary || ""), category: String(point.category || ""), latitude: Number(point.latitude), longitude: Number(point.longitude), source: String(point.source_name || ""), sourceType: String(point.source_type || ""), sourceId: String(point.source_id || ""), verified: point.verification_status === "verified" }))} />;
   if (section === "ask") {
     const answer = q ? askCity(q, locale) : null;
@@ -428,9 +526,13 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
     const rows = listRecords("property");
     return (
       <div className="space-y-4">
-        <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered.</p>
-        {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
-        {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} createHref="/property/new" createLabel="List a property" />}
+        <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered. Owners respond from Account → Listings.</p>
+        {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed. Manage viewing requests in <Link className="font-semibold" href={localePath(locale, "/account/listings")}>your listings</Link>.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
+        {rows.length
+          ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined }))
+          : (
+            <EmptyState locale={locale} title="No published properties yet" hint="Listings appear after review. Viewing and stay requests open from each listing page." createHref="/property/new" createLabel="List a property" />
+          )}
       </div>
     );
   }

@@ -10,12 +10,15 @@ function fill(template: string, vars: Record<string, string>): string {
 export function queueEmail(recipient: string, template: "verify" | "reset" | "notice", locale: string, vars: Record<string, string>): string {
   const id = newId();
   const language = locale === "af" || locale === "tn" ? locale : "en";
+  // Brand copy lives in i18n email.* templates — queue works without SMTP credentials.
+  const subject = fill(t(language, `email.${template}.subject`), vars);
+  const body = fill(t(language, `email.${template}.body`), vars);
   run(
     "INSERT INTO email_outbox (id, recipient, subject, body, locale, status, attempts, created_at) VALUES (?, ?, ?, ?, ?, 'queued', 0, ?)",
     id,
     recipient,
-    fill(t(language, `email.${template}.subject`), vars),
-    fill(t(language, `email.${template}.body`), vars),
+    subject,
+    body,
     language,
     new Date().toISOString(),
   );

@@ -1,0 +1,435 @@
+{
+  "base": "https://www.rustenburgtoday.co.za",
+  "widths": [
+    360,
+    768,
+    1280
+  ],
+  "routes": [
+    "/en",
+    "/en/news",
+    "/en/news/official",
+    "/en/marketplace",
+    "/en/events",
+    "/en/jobs",
+    "/en/map",
+    "/en/business",
+    "/en/property",
+    "/en/community",
+    "/en/auth/sign-in",
+    "/en/auth/sign-up",
+    "/en/auth/forgot",
+    "/en/search",
+    "/en/about"
+  ],
+  "checkedAt": "2026-12-04T12:53:49.794Z",
+  "total": 45,
+  "failures": 0,
+  "results": [
+    {
+      "route": "/en",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 150429,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 150429,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 150429,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 164942,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 164942,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 164942,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news/official",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 87470,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news/official",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 87470,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/news/official",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 87470,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/marketplace",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 58002,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/marketplace",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 58002,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/marketplace",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 58002,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/events",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 56469,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/events",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 56469,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/events",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 56469,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/jobs",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 59589,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/jobs",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 59589,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/jobs",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 59589,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/map",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 58275,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/map",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 58275,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/map",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 58275,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/business",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 66291,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/business",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 66291,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/business",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 66291,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/property",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 57889,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/property",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 57889,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/property",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 57889,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/community",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 59078,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/community",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 59078,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/community",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 59078,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-in",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 60259,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-in",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 60259,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-in",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 60259,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-up",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 62145,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-up",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 62145,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/sign-up",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 62145,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/forgot",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 59161,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/forgot",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 59161,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/auth/forgot",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 59161,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/search",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 59595,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/search",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 59595,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/search",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 59595,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/about",
+      "width": 360,
+      "status": 200,
+      "location": "",
+      "bytes": 56552,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/about",
+      "width": 768,
+      "status": 200,
+      "location": "",
+      "bytes": 56552,
+      "markers": [],
+      "ok": true
+    },
+    {
+      "route": "/en/about",
+      "width": 1280,
+      "status": 200,
+      "location": "",
+      "bytes": 56552,
+      "markers": [],
+      "ok": true
+    }
+  ]
+}

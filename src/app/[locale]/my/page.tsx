@@ -2,13 +2,18 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
 import { Money, Notice, PageIntro, button } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { listCart } from "@/server/commerce";
 import { listApplications } from "@/server/city";
 import { listMyPayoutObligations } from "@/server/payments";
 import { listJobAlerts, listMyViewingRequests } from "@/server/platform";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
-import { get } from "@/server/db";
+import { all, get } from "@/server/db";
+
+export const metadata = { robots: { index: false, follow: false } };
 
 export default async function MyRustenburgPage({
   params,
@@ -32,9 +37,22 @@ export default async function MyRustenburgPage({
       user.id,
     )?.count ?? 0,
   );
+  const ticketCount = Number(
+    get<{ count: number }>(
+      "SELECT COUNT(*) as count FROM issued_tickets WHERE user_id = ? AND status IN ('issued','refund_requested','checked_in')",
+      user.id,
+    )?.count ?? 0,
+  );
+  const savedCount = Number(
+    get<{ count: number }>("SELECT COUNT(*) as count FROM bookmarks WHERE user_id = ?", user.id)?.count ?? 0,
+  );
   const applications = listApplications(user.id).length;
   const jobAlerts = listJobAlerts(user.id).filter((row) => row.enabled).length;
   const myViewings = listMyViewingRequests(user.id, 5);
+  const recentOrders = all<{ id: string; payment_status: string; order_status: string; total_cents: number; created_at: string }>(
+    "SELECT id, payment_status, order_status, total_cents, created_at FROM marketplace_orders WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 5",
+    user.id,
+  );
 
   const links: Array<{ href: string; label: string; hint: string }> = [
     { href: "/account/profile", label: "Profile", hint: "Name, photo and visibility" },
@@ -54,8 +72,17 @@ export default async function MyRustenburgPage({
     { href: "/plans", label: "Subscriptions & plans", hint: "All audiences" },
   ];
 
+  const stats: Array<{ label: string; value: number; tone: "neutral" | "brand" | "accent" | "warn" }> = [
+    { label: "Cart lines", value: cartLines, tone: cartLines ? "accent" : "neutral" },
+    { label: "Unpaid orders", value: unpaidOrders, tone: unpaidOrders ? "warn" : "neutral" },
+    { label: "Tickets", value: ticketCount, tone: ticketCount ? "brand" : "neutral" },
+    { label: "Saved", value: savedCount, tone: savedCount ? "accent" : "neutral" },
+    { label: "Applications", value: applications, tone: "neutral" },
+    { label: "Job alerts", value: jobAlerts, tone: "neutral" },
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="surface-dashboard space-y-6 p-4 md:p-6">
       <PageIntro
         locale={locale}
         kicker={t(locale, "hub.mine")}
@@ -63,38 +90,59 @@ export default async function MyRustenburgPage({
         summary={`Signed in as ${user.displayName}. Open only the tools on your account — this page does not replace the public homepage.`}
       />
       <Notice error={query.error} notice={query.notice} />
-      <section className="glass-card grid gap-3 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <p>
-          Cart lines: <strong>{cartLines}</strong>
-        </p>
-        <p>
-          Unpaid orders: <strong>{unpaidOrders}</strong>
-        </p>
-        <p>
-          Job applications: <strong>{applications}</strong>
-        </p>
-        <p>
-          Active job alerts: <strong>{jobAlerts}</strong>
-        </p>
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" aria-label="Account summary">
+        {stats.map((item) => (
+          <div key={item.label} className="glass-card reveal space-y-2 p-4">
+            <StatusPill tone={item.tone}>{item.label}</StatusPill>
+            <p className="font-serif text-3xl text-forest dark:text-cloud">{item.value}</p>
+          </div>
+        ))}
       </section>
+
       {myViewings.length ? (
-        <section className="glass-card space-y-2 p-4">
-          <h2 className="font-serif text-2xl">Your viewing requests</h2>
-          <ul className="space-y-1 text-sm">
+        <section className="glass-card space-y-3 p-4">
+          <SectionHeading title="Your viewing requests" as="h2" />
+          <ul className="space-y-2 text-sm">
             {myViewings.map((row) => (
-              <li key={row.id}>
-                {row.property_title} · {row.status} · {row.requested_for}
+              <li key={row.id} className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{row.property_title}</span>
+                <StatusPill tone="champagne">{row.status}</StatusPill>
+                <span className="text-muted">{row.requested_for}</span>
               </li>
             ))}
           </ul>
-          <Link className="font-semibold" href={localePath(locale, "/property")}>
+          <Link className="font-semibold text-emerald" href={localePath(locale, "/property")}>
             Browse property
           </Link>
         </section>
       ) : null}
+
+      <section className="glass-card space-y-3 p-4">
+        <SectionHeading title="Recent marketplace orders" as="h2" summary="Paid status only changes after verified payment confirmation." />
+        {recentOrders.length ? (
+          <ul className="space-y-2 text-sm">
+            {recentOrders.map((order) => (
+              <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white/60 px-3 py-2 dark:bg-white/5">
+                <span>
+                  <StatusPill tone={order.payment_status === "paid" ? "accent" : "warn"}>{order.payment_status}</StatusPill>
+                  <span className="ml-2">{order.order_status}</span>
+                </span>
+                <Money cents={order.total_cents} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState locale={locale} title="No marketplace orders yet" hint="When you checkout, orders appear here with verified payment status." createHref="/marketplace" createLabel="Browse marketplace" />
+        )}
+        <Link className="text-sm font-semibold text-emerald" href={localePath(locale, "/account/orders")}>
+          All orders
+        </Link>
+      </section>
+
       {payouts.length ? (
         <section className="glass-card space-y-2 p-4">
-          <h2 className="font-serif text-2xl">Seller / organiser payouts</h2>
+          <SectionHeading title="Seller / organiser payouts" as="h2" />
           <p className="text-sm text-muted">
             Owed net scheduled for offline bank transfer: <Money cents={owedNet} />. Automatic provider payouts are not enabled yet — full lines are under Billing.
           </p>
@@ -116,10 +164,12 @@ export default async function MyRustenburgPage({
           </p>
         </section>
       ) : null}
+
+      <SectionHeading title="Your tools" as="h2" summary="Shortcuts into account areas that already exist on the platform." />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {links.map((item) => (
-          <Link key={item.href} href={localePath(locale, item.href)} className="glass-card block space-y-1 p-4 transition hover:bg-white/70">
-            <p className="font-semibold text-forest">{item.label}</p>
+          <Link key={item.href} href={localePath(locale, item.href)} className="glass-card lift block space-y-1 p-4 transition hover:bg-white/70 dark:hover:bg-white/10">
+            <p className="font-semibold text-forest dark:text-cloud">{item.label}</p>
             <p className="text-sm text-muted">{item.hint}</p>
           </Link>
         ))}

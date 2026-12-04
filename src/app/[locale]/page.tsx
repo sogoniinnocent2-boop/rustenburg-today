@@ -1,17 +1,19 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { localePath, t, type MessageKey } from "@/lib/i18n";
+import { formatMoney } from "@/lib/text";
 import { ExploreIcon } from "@/components/explore-icon";
 import { Mark } from "@/components/mark";
 import { HeroStage } from "@/components/hero-stage";
 import { ViewRail } from "@/components/view-rail";
 import { LivePanel } from "@/components/live-panel";
 import { TopFive } from "@/components/top-five";
+import { SectionHeading } from "@/components/ui/SectionHeading";
 import { heroScenes, type HeroScene } from "@/lib/hero-scenes";
 import { homeEdition } from "@/server/citydesk";
-import { cityDiscovery } from "@/server/discover";
+import { cityDiscovery, publishedTickets } from "@/server/discover";
 import { locationAction } from "@/server/actions";
-import { liveCampaigns } from "@/server/commerce";
+import { liveCampaigns, listProducts } from "@/server/commerce";
 import { approvedHero } from "@/server/media-library";
 import { listLocationChoices } from "@/server/platform";
 import { getMainEditorialStory, listHeadlineStories, listOfficialStories } from "@/server/newsedition";
@@ -46,6 +48,8 @@ export default async function HomePage({ params, searchParams }: { params: Promi
   const slides = edition.slides.map((story) => ({ ...story, href: story.external ? story.href : localePath(locale, story.href) }));
   const [lead, ...rest] = edition.latest;
   const ad = liveCampaigns("homepage-banner")[0];
+  const market = listProducts({ locationId: selected?.id || undefined }).slice(0, 3);
+  const ticketEvents = uniqueTicketEvents(publishedTickets()).slice(0, 3);
   const dateLocale = locale === "af" ? "af-ZA" : locale === "tn" ? "en-ZA" : "en-GB";
   const editionDate = new Intl.DateTimeFormat(dateLocale, { timeZone: "Africa/Johannesburg", weekday: "long", day: "numeric", month: "long" }).format(new Date());
   return (
@@ -54,15 +58,15 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         <div className="cine-layout">
           <div className="cine-copy">
             <Mark />
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#DCE2EA]">{t(locale, "positioning")}</p>
-            <h1 className="mt-3 max-w-3xl font-serif text-5xl leading-[1.02] text-white md:text-6xl">{t(locale, "home.hero")}</h1>
-            <p className="mt-4 max-w-xl text-lg text-[#F4F6F9]">{t(locale, "home.heroSupport")}</p>
+            <p className="sr-only">{t(locale, "brand")} · {t(locale, "positioning")}</p>
+            <h1 className="cine-headline max-w-3xl font-serif text-5xl leading-[1.02] text-white md:text-6xl">{t(locale, "home.hero")}</h1>
+            <p className="cine-lead mt-3 max-w-xl text-lg text-[#F4F6F9]">{t(locale, "home.heroSupport")}</p>
             <form action={localePath(locale, "/search")} className="cine-search">
               <label className="sr-only" htmlFor="city-search">{t(locale, "search")}</label>
               <input id="city-search" name="q" placeholder={t(locale, "home.searchWide")} className="min-w-0 flex-1 bg-transparent px-4 py-3 text-[#101827] outline-none" />
               <button className="m-1 rounded-full bg-[#101827] px-4 py-2 text-sm text-white">{t(locale, "search")}</button>
             </form>
-            <form action={locationAction} className="cine-place">
+            <form action={locationAction} className="cine-place cine-place-hero">
               <input type="hidden" name="locale" value={locale} />
               <input type="hidden" name="return" value={localePath(locale)} />
               <label className="sr-only" htmlFor="home-location">{t(locale, "home.place")}</label>
@@ -80,38 +84,38 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </HeroStage>
 
-      <MainEditorialStory locale={locale} story={mainEditorial} />
+      <section className="home-cluster surface-news home-pad reveal">
+        <MainEditorialStory locale={locale} story={mainEditorial} />
 
-      {headlines.length ? (
-        <OfficialStories locale={locale} stories={headlines} total={headlines.length} variant="headline" />
-      ) : null}
+        {headlines.length ? (
+          <OfficialStories locale={locale} stories={headlines} total={headlines.length} variant="headline" />
+        ) : null}
 
-      <OfficialStories locale={locale} stories={official.items} total={official.total} variant="official" />
+        <OfficialStories locale={locale} stories={official.items} total={official.total} variant="official" />
 
-      <NewsSubscribe locale={locale} userId={user?.id} highlight={subscribePrompt} />
+        <NewsSubscribe locale={locale} userId={user?.id} highlight={subscribePrompt} />
 
-      <p className="edition-bar"><span>{t(locale, "home.editionBar")} · {editionDate}</span><span>{t(locale, "home.independent")}</span></p>
-
-      <section>
-        <div className="home-section-head">
-          <h2 className="font-serif text-4xl">{t(locale, "home.inView")}</h2>
-          <p className="text-right text-xs text-[#4c5968]">{t(locale, "home.inViewNote")}</p>
-        </div>
-        <ViewRail cards={heroScenes} locale={locale} />
+        <p className="edition-bar"><span>{t(locale, "home.editionBar")} · {editionDate}</span><span>{t(locale, "home.independent")}</span></p>
       </section>
 
-      {slides.length ? <TopFive stories={slides} title={edition.editorial ? t(locale, "home.topStories") : t(locale, "home.latestWires")} /> : (
-        <p className="text-sm">{t(locale, "home.noTop")}</p>
-      )}
+      <section className="home-surface reveal">
+        <div>
+          <SectionHeading title={t(locale, "home.inView")} summary={t(locale, "home.inViewNote")} className="home-section-head" titleClassName="text-4xl" />
+          <ViewRail cards={heroScenes} locale={locale} />
+        </div>
+        {slides.length ? <TopFive stories={slides} title={edition.editorial ? t(locale, "home.topStories") : t(locale, "home.latestWires")} /> : (
+          <p className="home-empty text-sm">{t(locale, "home.noTop")}</p>
+        )}
+      </section>
 
-      <section>
+      <section className="surface-news home-pad reveal">
         <div className="home-section-head">
-          <h2 className="font-serif text-4xl">{t(locale, "home.latestNews")}</h2>
-          <Link className="text-sm font-semibold text-[#1d4e89]" href={localePath(locale, "/news")}>{t(locale, "home.openNewsroom")}</Link>
+          <h2 className="font-serif text-4xl text-forest dark:text-cloud">{t(locale, "home.latestNews")}</h2>
+          <Link className="text-sm font-semibold text-emerald" href={localePath(locale, "/news")}>{t(locale, "home.openNewsroom")}</Link>
         </div>
         <div className="news-spread">
           {lead ? (
-            <a className="news-lead" href={lead.href}>
+            <a className="news-lead lift" href={lead.href}>
               <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#E7D7B1]">{lead.category} · {lead.source}</p>
               <p className="mt-3 font-serif text-4xl leading-tight text-white md:text-5xl">{lead.headline}</p>
               <p className="mt-4 text-sm text-[#DCE2EA]">{lead.published ? lead.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")} · {t(locale, "home.openOriginal")}</p>
@@ -120,7 +124,7 @@ export default async function HomePage({ params, searchParams }: { params: Promi
           <ul className="news-side">
             {rest.slice(0, 3).map((item) => (
               <li key={item.key}>
-                <a className="news-row" href={item.href}>
+                <a className="news-row lift" href={item.href}>
                   <span className="news-kicker">{item.category}</span>
                   <span className="font-serif text-xl leading-snug">{item.headline}</span>
                   <span className="text-xs text-[#5e6b7c]">{item.source} · {item.published ? item.published.slice(0, 16).replace("T", " ") : t(locale, "home.timeFromSource")}</span>
@@ -131,7 +135,7 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      <section className="range-band">
+      <section className="range-band reveal">
         <img src={heroScenes[0].src} alt="" />
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#DCE2EA]">{t(locale, "home.rangeKicker")}</p>
@@ -142,13 +146,91 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      <section>
+      <section className="surface-commerce home-pad reveal">
+        <SectionHeading title={t(locale, "home.cityTrade")} summary={t(locale, "home.cityTradeNote")} className="home-section-head" />
+        <div className="home-trade">
+          <article className="panel-trade panel-tickets lift">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h3 className="font-serif text-2xl">{t(locale, "home.tickets")}</h3>
+              <Link href={localePath(locale, "/tickets")}>{t(locale, "home.allTickets")}</Link>
+            </div>
+            {ticketEvents.length ? (
+              <ul className="space-y-3">
+                {ticketEvents.map((event) => (
+                  <li key={event.id}>
+                    <Link className="font-semibold" href={localePath(locale, `/events/${event.slug}`)}>{event.title}</Link>
+                    <p className="text-sm opacity-90">{event.venue || event.fromPrice}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm opacity-90">{t(locale, "home.noTickets")}</p>}
+          </article>
+
+          <article className="panel-trade panel-property lift">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h3 className="font-serif text-2xl">{t(locale, "home.property")}</h3>
+              <Link href={localePath(locale, "/property")}>{t(locale, "home.allProperty")}</Link>
+            </div>
+            {city.properties.length ? (
+              <ul className="space-y-3">
+                {city.properties.slice(0, 3).map((property) => (
+                  <li key={String(property.id)}>
+                    <Link className="font-semibold" href={localePath(locale, `/property/${property.id}`)}>{String(property.title)}</Link>
+                    <p className="text-sm opacity-90">
+                      {[property.listing_type, property.area_label, typeof property.price_cents === "number" ? formatMoney(property.price_cents) : null]
+                        .filter(Boolean)
+                        .map(String)
+                        .join(" · ")}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm opacity-90">{t(locale, "home.noProperty")}</p>}
+          </article>
+
+          <article className="panel-trade panel-market lift">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h3 className="font-serif text-2xl">{t(locale, "home.market")}</h3>
+              <Link href={localePath(locale, "/marketplace")}>{t(locale, "home.allMarket")}</Link>
+            </div>
+            {market.length ? (
+              <ul className="space-y-3">
+                {market.map((product) => (
+                  <li key={String(product.id)}>
+                    <Link className="font-semibold" href={localePath(locale, `/marketplace/${product.slug}`)}>{String(product.title)}</Link>
+                    <p className="text-sm opacity-90">{typeof product.price_cents === "number" ? formatMoney(product.price_cents) : ""}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm opacity-90">{t(locale, "home.noMarket")}</p>}
+          </article>
+
+          <article className="panel-trade panel-work lift">
+            <div className="mb-3 flex items-baseline justify-between gap-2">
+              <h3 className="font-serif text-2xl">{t(locale, "home.work")}</h3>
+              <Link href={localePath(locale, "/jobs")}>{t(locale, "home.allJobs")}</Link>
+            </div>
+            {city.jobs.length ? (
+              <ul className="space-y-3">
+                {city.jobs.slice(0, 3).map((job) => (
+                  <li key={String(job.id)}>
+                    <Link className="font-semibold" href={localePath(locale, `/jobs/${job.id}`)}>{String(job.title)}</Link>
+                    {job.job_type ? <p className="text-sm opacity-90">{String(job.job_type)}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-sm opacity-90">{t(locale, "home.noJobs")}</p>}
+          </article>
+        </div>
+      </section>
+
+      <section className="reveal">
         <div className="home-section-head">
-          <h2 className="font-serif text-3xl">{t(locale, "home.explore")}</h2>
+          <h2 className="font-serif text-3xl text-forest dark:text-cloud">{t(locale, "home.explore")}</h2>
         </div>
         <div className="explore-grid">
           {explore.map(([href, label, note, icon]) => (
-            <Link key={href} className="explore-tile" href={localePath(locale, href)}>
+            <Link key={href} className="explore-tile lift" href={localePath(locale, href)}>
               <ExploreIcon name={icon} />
               <span>
                 <span className="block text-sm font-semibold">{t(locale, label)}</span>
@@ -159,21 +241,21 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </div>
       </section>
 
-      <section className="home-trio">
-        <div className="panel-work">
+      <section className="home-trio reveal">
+        <div className="panel-work lift">
           <div className="mb-3 flex items-baseline justify-between"><h2 className="font-serif text-3xl">{t(locale, "home.work")}</h2><Link href={localePath(locale, "/jobs")}>{t(locale, "home.allJobs")}</Link></div>
           {city.jobs.length ? (
             <ul className="space-y-3">{city.jobs.slice(0, 3).map((job) => <li key={String(job.id)}><Link className="font-semibold" href={localePath(locale, `/jobs/${job.id}`)}>{String(job.title)}</Link></li>)}</ul>
           ) : <p>{t(locale, "home.noJobs")}</p>}
         </div>
-        <div className="panel-live">
+        <div className="panel-live lift">
           <div className="mb-3 flex items-baseline justify-between"><h2 className="font-serif text-3xl">{t(locale, "home.thisWeek")}</h2><Link href={localePath(locale, "/events")}>{t(locale, "dept.events")}</Link></div>
           {city.events.length ? (
             <ul className="space-y-3">{city.events.slice(0, 3).map((event) => <li key={String(event.id)}><Link className="font-semibold" href={localePath(locale, `/events/${event.slug}`)}>{String(event.title)}</Link><p className="text-sm">{String(event.venue || "")}</p></li>)}</ul>
           ) : <p>{t(locale, "home.noEvents")}</p>}
           {city.businesses.length ? <ul className="mt-4 space-y-2">{city.businesses.slice(0, 2).map((business) => <li key={String(business.id)}><Link href={localePath(locale, `/business/${business.slug}`)}>{String(business.name)}</Link></li>)}</ul> : <p className="mt-4 text-sm">{t(locale, "home.noBusiness")}</p>}
         </div>
-        <aside className="panel-ad">
+        <aside className="panel-ad lift">
           <p className="text-xs font-semibold uppercase tracking-[0.16em]">{t(locale, "home.ad")}</p>
           {ad && typeof ad.destination_url === "string" ? (
             <a href={ad.destination_url}>
@@ -191,13 +273,13 @@ export default async function HomePage({ params, searchParams }: { params: Promi
         </aside>
       </section>
 
-      <section>
+      <section className="reveal">
         <div className="home-section-head">
-          <h2 className="font-serif text-3xl">{t(locale, "home.discoverMore")}</h2>
+          <h2 className="font-serif text-3xl text-forest dark:text-cloud">{t(locale, "home.discoverMore")}</h2>
         </div>
         <div className="explore-grid">
           {more.map(([href, label, icon]) => (
-            <Link key={href} className="explore-tile" href={localePath(locale, href)}>
+            <Link key={href} className="explore-tile lift" href={localePath(locale, href)}>
               <ExploreIcon name={icon} />
               <span className="text-sm font-semibold">{t(locale, label)}</span>
             </Link>
@@ -208,14 +290,34 @@ export default async function HomePage({ params, searchParams }: { params: Promi
   );
 }
 
+function uniqueTicketEvents(rows: Array<Record<string, unknown>>) {
+  const events = new Map<string, { id: string; title: string; slug: string; venue: string; fromPrice: string }>();
+  for (const row of rows) {
+    if (!row.ticket_id) continue;
+    const id = String(row.id);
+    const existing = events.get(id);
+    const price = typeof row.price_cents === "number" ? formatMoney(row.price_cents) : "";
+    if (!existing) {
+      events.set(id, {
+        id,
+        title: String(row.title || ""),
+        slug: String(row.slug || ""),
+        venue: String(row.venue || ""),
+        fromPrice: price,
+      });
+    } else if (price && !existing.fromPrice) {
+      existing.fromPrice = price;
+    }
+  }
+  return [...events.values()];
+}
+
 const shortcuts: Array<[string, MessageKey]> = [
-  ["/auth/sign-up", "register"],
-  ["/community", "dept.community"],
-  ["/tickets", "nav.tickets"],
-  ["/property", "nav.property"],
-  ["/safetrack", "nav.safetrack"],
   ["/news", "dept.news"],
+  ["/map", "nav.explore"],
   ["/jobs", "dept.jobs"],
+  ["/events", "dept.events"],
+  ["/community", "dept.community"],
 ];
 
 const explore: Array<[string, MessageKey, MessageKey, string]> = [

@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
 import { Field, HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
-import { PaystackPayForm } from "@/components/paystack-pay";
+import { PaymentGateNotice, PaystackPayForm } from "@/components/paystack-pay";
 import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction, viewingRespondAction } from "@/server/actions";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
@@ -22,6 +25,8 @@ import { listJobAlerts, listOwnerViewingRequests } from "@/server/platform";
 
 const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
 
+export const metadata = { robots: { index: false, follow: false } };
+
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ locale: string; tab?: string[] }>; searchParams: Promise<{ error?: string; notice?: string; conversation?: string }> }) {
   const { locale, tab } = await params;
   const query = await searchParams;
@@ -30,7 +35,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   const user = await currentUser();
   if (!user) redirect(localePath(locale, "/auth/sign-in"));
   return (
-    <div className="account-shell">
+    <div className="surface-dashboard account-shell p-4 md:p-6">
       <nav className="glass-card space-y-3 p-3 text-sm" aria-label="Account">
         {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"]]] as const).map(([label, items]) => (
           <div key={label}>
@@ -40,8 +45,8 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         ))}
         <form action={signOutAction}><HiddenLocale locale={locale} /><button className="nav-link w-full text-left text-muted">{t(locale, "signOut")}</button></form>
       </nav>
-      <div>
-        <PageIntro locale={locale} title={user.displayName} summary={`@${user.username}`} />
+      <div className="space-y-4">
+        <PageIntro locale={locale} kicker={t(locale, "hub.mine")} title={user.displayName} summary={`@${user.username} · ${active}`} />
         <Notice error={query.error} notice={query.notice === "verified" ? "Your email is confirmed. You can use the community, tickets, property and SafeTrack." : query.notice} />
         {active === "overview" ? <Overview locale={locale} userId={user.id} roles={user.roles} verified={user.emailVerified} /> : null}
         {active === "profile" ? <form action={profileAction} className="max-w-lg space-y-3"><HiddenLocale locale={locale} />{user.avatarUrl ? <img src={user.avatarUrl} alt="" className="h-16 w-16 rounded-full object-cover" /> : null}<Field label={t(locale, "name")}><input name="displayName" defaultValue={user.displayName} className={control} /></Field><Field label={t(locale, "description")}><textarea name="biography" defaultValue={user.biography || ""} className={control} /></Field><Field label={t(locale, "language")}><select name="language" defaultValue={user.language} className={control}><option value="en">English</option><option value="tn">Setswana</option><option value="af">Afrikaans</option></select></Field><Field label="Who can see this profile"><select name="visibility" defaultValue={user.visibility} className={control}><option value="public">Public</option><option value="private">Private</option></select></Field><Field label={t(locale, "phone")}><input name="phone" defaultValue={user.phone || ""} className={control} /></Field><Field label="Profile photograph"><input name="avatar" type="file" accept="image/jpeg,image/png,image/webp,image/gif" className={control} /></Field><Field label="Messages"><select name="messagePolicy" className={control} disabled={user.isMinor}><option value="connections">People I follow who follow me</option><option value="everyone">Signed-in adults</option><option value="none">No new messages</option></select></Field><button className={button}>{t(locale, "save")}</button></form> : null}
@@ -73,7 +78,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {active === "seller" ? <SellerStatement locale={locale} userId={user.id} /> : null}
         {active === "billing" ? <Billing locale={locale} userId={user.id} /> : null}
         {active === "alerts" ? <JobAlerts locale={locale} userId={user.id} /> : null}
-        {active === "events" ? <List sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
+        {active === "events" ? <List locale={locale} sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
         {active === "courses" ? <Courses locale={locale} userId={user.id} /> : null}
         {active === "rewards" ? <Rewards locale={locale} userId={user.id} /> : null}
         {active === "advertisements" ? <Advertisements locale={locale} userId={user.id} /> : null}
@@ -84,14 +89,30 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
 
 function Advertisements({ locale, userId }: { locale: string; userId: string }) {
   const campaigns = listAdvertiserCampaigns(userId);
-  if (!campaigns.length) return <p>{t(locale, "empty")}</p>;
+  if (!campaigns.length) {
+    return (
+      <EmptyState
+        locale={locale}
+        title="No advertising campaigns"
+        hint="Campaign rows appear after you submit an advertisement. Impressions and clicks stay at zero until the live campaign records activity."
+        createHref="/advertising"
+        createLabel="Advertising desk"
+      />
+    );
+  }
   return (
     <div className="space-y-3">
+      <PaymentGateNotice />
+      <SectionHeading title="Your campaigns" as="h2" summary="Approval and payment status come from advertising_campaigns — nothing is marked paid on this page." />
       {campaigns.map((item) => (
-        <article key={String(item.id)} className="rounded-2xl bg-white p-4 dark:bg-white/5">
-          <p className="text-xs uppercase text-emerald">{String(item.campaign_kind)} · {String(item.placement)}</p>
+        <article key={String(item.id)} className="glass-card space-y-2 p-4">
+          <div className="flex flex-wrap gap-2">
+            <StatusPill tone="champagne">{String(item.campaign_kind)}</StatusPill>
+            <StatusPill tone={String(item.payment_status) === "paid" ? "accent" : "warn"}>{String(item.payment_status)}</StatusPill>
+            <StatusPill tone="neutral">{String(item.approval_status)}</StatusPill>
+          </div>
           <h2 className="font-serif text-2xl">{String(item.title)}</h2>
-          <p className="text-sm">{String(item.approval_status)} · {String(item.payment_status)} · {String(item.start_date)} – {String(item.end_date)}</p>
+          <p className="text-sm text-muted">{String(item.placement)} · {String(item.start_date)} – {String(item.end_date)}</p>
           <p className="text-sm">{t(locale, "impressions")}: {String(item.impressions)} · {t(locale, "clicks")}: {String(item.clicks)}</p>
           {String(item.payment_status) === "unpaid" ? (
             <div className="mt-3">
@@ -127,27 +148,56 @@ function Rewards({ locale, userId }: { locale: string; userId: string }) {
 
 function Overview({ locale, userId, roles, verified }: { locale: string; userId: string; roles: string[]; verified: boolean }) {
   const contentOwner = roles.includes("department_editor") || roles.includes("administrator") || roles.includes("editor");
+  const roleRequests = all<{ role_name: string; status: string }>(
+    "SELECT role_name, status FROM role_requests WHERE user_id = ? ORDER BY created_at DESC",
+    userId,
+  );
   if (contentOwner) {
     return (
       <div className="space-y-4">
-        <p>Content owner account · {verified ? "Email verified." : "Email not verified yet."}</p>
-        <p className="max-w-2xl text-sm">This login is for people who keep the public website informative — headlines, department stories and page updates. Open your content desk to publish.</p>
+        <SectionHeading
+          title="Content owner account"
+          as="h2"
+          summary="This login publishes headlines, department stories and page updates. Open your content desk to work."
+        />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone={verified ? "accent" : "warn"}>{verified ? "Email verified" : "Email not verified"}</StatusPill>
+          {roles.map((role) => (
+            <StatusPill key={role} tone="champagne">
+              {role}
+            </StatusPill>
+          ))}
+        </div>
         <div className="flex flex-wrap gap-2 text-sm">
-          <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
-          <Link className={`${button}`} href={localePath(locale, "/department")}>Open content desk</Link>
-          {roles.some((role) => ["administrator", "editor", "moderator"].includes(role)) ? <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/admin")}>Admin</Link> : null}
+          <Link className={button} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
+          <Link className={button} href={localePath(locale, "/department")}>Open content desk</Link>
+          {roles.some((role) => ["administrator", "editor", "moderator"].includes(role)) ? (
+            <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/admin")}>Admin</Link>
+          ) : null}
           <Link className="rounded-full border px-3 py-1" href={localePath(locale)}>Preview public site</Link>
           <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/account/security")}>Security</Link>
         </div>
-        <p className="text-sm text-muted">Roles: {roles.join(", ")}</p>
       </div>
     );
   }
   return (
     <div className="space-y-4">
-      <p>Rustenburg Today ID · {verified ? "Email verified." : "Email not verified yet."}</p>
+      <SectionHeading
+        title="Rustenburg Today ID"
+        as="h2"
+        summary="Shortcuts into tools that already exist on your account. Role upgrades stay pending until an administrator approves them."
+      />
+      <div className="flex flex-wrap gap-2">
+        <StatusPill tone={verified ? "accent" : "warn"}>{verified ? "Email verified" : "Email not verified"}</StatusPill>
+        <StatusPill tone="brand">{t(locale, "points")}: {pointsBalance(userId)}</StatusPill>
+        {roles.map((role) => (
+          <StatusPill key={role} tone="neutral">
+            {role}
+          </StatusPill>
+        ))}
+      </div>
       <div className="flex flex-wrap gap-2 text-sm">
-        <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
+        <Link className={button} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community/new")}>Write a post</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/tickets")}>Tickets</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/education")}>Education</Link>
@@ -155,16 +205,24 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/safetrack")}>SafeTrack</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/plans")}>Plans</Link>
       </div>
-      <p>{t(locale, "points")}: {pointsBalance(userId)}</p>
-      <p className="text-sm">{roles.join(", ")}</p>
-      <form action={roleAction} className="flex flex-wrap gap-2">
+      <form action={roleAction} className="glass-card flex flex-wrap items-end gap-2 p-4">
         <HiddenLocale locale={locale} />
         <input type="hidden" name="mode" value="request" />
-        <label className="text-sm font-semibold" htmlFor="role-request">Apply for a platform role</label>
-        <select id="role-request" name="role" className={control}>{REQUEST_ONLY_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}</select>
+        <Field label="Apply for a platform role">
+          <select id="role-request" name="role" className={control}>{REQUEST_ONLY_ROLES.map((role) => <option key={role} value={role}>{role}</option>)}</select>
+        </Field>
         <button className={button}>Apply</button>
       </form>
-      {all<{ role_name: string; status: string }>("SELECT role_name, status FROM role_requests WHERE user_id = ? ORDER BY created_at DESC", userId).map((request) => <p key={`${request.role_name}-${request.status}`} className="text-sm">{request.role_name}: {request.status}</p>)}
+      {roleRequests.length ? (
+        <ul className="space-y-1 text-sm">
+          {roleRequests.map((request) => (
+            <li key={`${request.role_name}-${request.status}`} className="flex flex-wrap items-center gap-2">
+              <span>{request.role_name}</span>
+              <StatusPill tone={request.status === "pending" ? "warn" : request.status === "approved" ? "accent" : "neutral"}>{request.status}</StatusPill>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       <form action={organisationAction} className="flex flex-wrap gap-2">
         <HiddenLocale locale={locale} />
         <input name="name" placeholder="Organisation name" className={control} />
@@ -298,13 +356,25 @@ function Applications({ locale, userId }: { locale: string; userId: string }) {
   const rows = listApplications(userId);
   return (
     <div className="space-y-4">
-      <form action={cvAction} className="max-w-lg space-y-2"><HiddenLocale locale={locale} /><input name="headline" placeholder="Headline" className={control} /><input name="skills" placeholder="Skills" className={control} /><textarea name="experience" placeholder="Experience" className={control} /><textarea name="education" placeholder="Education" className={control} /><button className={button}>Save CV</button></form>
-      {rows.length ? <ul className="space-y-2">{rows.map((row) => (
-        <li key={String(row.id)} className="rounded-2xl bg-white p-3 dark:bg-white/5">
-          {row.job_status === "published" ? <Link className="font-semibold" href={localePath(locale, `/jobs/${row.job_id}`)}>{String(row.title)}</Link> : <strong>{String(row.title)}</strong>}
-          <p className="text-sm">{String(row.status)}{row.closing_date ? ` · Closes ${String(row.closing_date).slice(0, 10)}` : ""}</p>
-        </li>
-      ))}</ul> : <p>No applications yet.</p>}
+      <SectionHeading title="Applications" as="h2" summary="Saved CV details and jobs you applied for from this account." />
+      <form action={cvAction} className="glass-card max-w-lg space-y-2 p-4"><HiddenLocale locale={locale} /><input name="headline" placeholder="Headline" className={control} /><input name="skills" placeholder="Skills" className={control} /><textarea name="experience" placeholder="Experience" className={control} /><textarea name="education" placeholder="Education" className={control} /><button className={button}>Save CV</button></form>
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={String(row.id)} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3">
+              {row.job_status === "published" ? (
+                <Link className="font-semibold" href={localePath(locale, `/jobs/${row.job_id}`)}>{String(row.title)}</Link>
+              ) : (
+                <strong>{String(row.title)}</strong>
+              )}
+              <StatusPill tone="champagne">{String(row.status)}</StatusPill>
+              {row.closing_date ? <span className="text-sm text-muted">Closes {String(row.closing_date).slice(0, 10)}</span> : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState locale={locale} title="No applications yet" hint="When you apply for a published vacancy, it appears here with the real application status." createHref="/jobs" createLabel="Browse jobs" />
+      )}
     </div>
   );
 }
@@ -334,13 +404,25 @@ function Messages({ locale, userId, conversation }: { locale: string; userId: st
 }
 
 function Orders({ locale, userId }: { locale: string; userId: string }) {
-  const rows = all<{ id: string; payment_status: string; order_status: string; side: string }>("SELECT id, payment_status, order_status, CASE WHEN buyer_id = ? THEN 'buyer' ELSE 'seller' END as side FROM marketplace_orders WHERE buyer_id = ? OR seller_id = ? ORDER BY created_at DESC", userId, userId, userId);
+  const rows = all<{ id: string; payment_status: string; order_status: string; side: string }>(
+    "SELECT id, payment_status, order_status, CASE WHEN buyer_id = ? THEN 'buyer' ELSE 'seller' END as side FROM marketplace_orders WHERE buyer_id = ? OR seller_id = ? ORDER BY created_at DESC",
+    userId,
+    userId,
+    userId,
+  );
   if (!rows.length) {
     return (
       <div className="space-y-3">
-        <p>Nothing here yet.</p>
+        <SectionHeading title="Orders" as="h2" summary="Buyer and seller marketplace orders for this account." />
+        <EmptyState
+          locale={locale}
+          title="No marketplace orders yet"
+          hint="Orders appear after checkout. Payment stays unpaid until the provider confirms it — this page never invents paid status."
+          createHref="/marketplace"
+          createLabel="Browse marketplace"
+        />
         <p className="text-sm">
-          <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+          <Link className="font-semibold text-emerald" href={localePath(locale, "/account/seller")}>
             Open seller payout statement
           </Link>
         </p>
@@ -349,36 +431,52 @@ function Orders({ locale, userId }: { locale: string; userId: string }) {
   }
   return (
     <div className="space-y-3">
+      <PaymentGateNotice />
+      <SectionHeading title="Orders" as="h2" summary="Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid." />
       <p className="text-sm">
-        <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+        <Link className="font-semibold text-emerald" href={localePath(locale, "/account/seller")}>
           Open seller payout statement
         </Link>
+        {" · "}
+        <Link className="font-semibold text-emerald" href={localePath(locale, "/cart")}>
+          Cart
+        </Link>
       </p>
-      <ul className="space-y-2">{rows.map((row) => (
-        <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5 space-y-2">
-          <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
-          <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
-          {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
-            <div className="flex flex-wrap gap-2">
-              <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
-              <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
+      <ul className="space-y-2">
+        {rows.map((row) => (
+          <li key={row.id} className="glass-card space-y-2 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusPill tone="neutral">{row.side === "buyer" ? "You ordered" : "Customer order"}</StatusPill>
+              <StatusPill tone={row.payment_status === "paid" ? "accent" : "warn"}>{row.payment_status}</StatusPill>
+              <StatusPill tone="champagne">{row.order_status}</StatusPill>
             </div>
-          ) : null}
-          {row.side === "seller" && row.payment_status === "paid" ? (
-            <form action={orderAction} className="flex flex-wrap items-center gap-2">
-              <HiddenLocale locale={locale} />
-              <input type="hidden" name="intent" value="fulfil" />
-              <input type="hidden" name="id" value={row.id} />
-              <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
-                <option value="collection_ready">Collection ready</option>
-                <option value="shipped">Shipped</option>
-                <option value="completed">Completed</option>
-              </select>
-              <button className={button}>Update fulfilment</button>
-            </form>
-          ) : null}
-        </li>
-      ))}</ul>
+            {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
+              <div className="flex flex-wrap gap-2">
+                <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
+                <form action={orderAction}>
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="intent" value="cancel" />
+                  <input type="hidden" name="id" value={row.id} />
+                  <button className={button}>Cancel unpaid order</button>
+                </form>
+              </div>
+            ) : null}
+            {row.side === "seller" && row.payment_status === "paid" ? (
+              <form action={orderAction} className="flex flex-wrap items-center gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="intent" value="fulfil" />
+                <input type="hidden" name="id" value={row.id} />
+                <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
+                  <option value="collection_ready">Collection ready</option>
+                  <option value="shipped">Shipped</option>
+                  <option value="completed">Completed</option>
+                </select>
+                <button className={button}>Update fulfilment</button>
+              </form>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -561,29 +659,55 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
 }
 
 function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
-  const products = all<{ id: string; title: string; status: string }>(
-    "SELECT id, title, listing_status as status FROM products WHERE seller_id = ?",
+  const products = all<{ id: string; title: string; status: string; slug: string }>(
+    "SELECT id, title, listing_status as status, slug FROM products WHERE seller_id = ?",
     userId,
   );
   const properties = all<{ id: string; title: string; status: string }>(
     "SELECT id, title, status FROM properties WHERE owner_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
     userId,
   );
+  const businesses = all<{ id: string; name: string; status: string; slug: string; verification_status: string }>(
+    "SELECT id, name, status, slug, verification_status FROM businesses WHERE owner_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
+    userId,
+  );
   const viewings = listOwnerViewingRequests(userId, 20);
   return (
     <div className="space-y-6">
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Business directory</h2>
+        {businesses.length ? (
+          <ul className="space-y-2">
+            {businesses.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+                <Link className="font-semibold" href={localePath(locale, `/business/${row.slug}`)}>
+                  {row.name}
+                </Link>
+                {" · "}
+                {row.status} · {row.verification_status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState locale={locale} title="No businesses registered" hint="Register a local business. It stays pending until verification." createHref="/business/new" createLabel="Register a business" />
+        )}
+      </section>
       <section className="space-y-2">
         <h2 className="font-serif text-2xl">Marketplace listings</h2>
         {products.length ? (
           <ul className="space-y-2">
             {products.map((row) => (
               <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
-                {row.title} · {row.status}
+                <Link className="font-semibold" href={localePath(locale, `/marketplace/${row.slug}`)}>
+                  {row.title}
+                </Link>
+                {" · "}
+                {row.status}
               </li>
             ))}
           </ul>
         ) : (
-          <p>No marketplace products yet.</p>
+          <EmptyState locale={locale} title="No marketplace products yet" hint="List a product for review. Checkout stays unpaid until Paystack verifies." createHref="/marketplace/new" createLabel="List a product" />
         )}
       </section>
       <section className="space-y-2">
@@ -592,12 +716,16 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
           <ul className="space-y-2">
             {properties.map((row) => (
               <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
-                {row.title} · {row.status}
+                <Link className="font-semibold" href={localePath(locale, `/property/${row.id}`)}>
+                  {row.title}
+                </Link>
+                {" · "}
+                {row.status}
               </li>
             ))}
           </ul>
         ) : (
-          <p>No property listings yet.</p>
+          <EmptyState locale={locale} title="No property listings yet" hint="List a property. It stays off the public page until reviewed." createHref="/property/new" createLabel="List a property" />
         )}
       </section>
       <section className="space-y-2">
@@ -632,7 +760,7 @@ function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
             ))}
           </ul>
         ) : (
-          <p>No viewing requests on your properties yet.</p>
+          <EmptyState locale={locale} title="No viewing requests yet" hint="When buyers request a viewing on your published properties, schedule or decline them here." />
         )}
       </section>
     </div>
@@ -643,8 +771,8 @@ function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
   const alerts = listJobAlerts(userId);
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted">Save a keyword watch for vacancies. Matching published jobs notify you in-app.</p>
-      <form action={jobAlertAction} className="flex flex-wrap gap-2">
+      <SectionHeading title="Job alerts" as="h2" summary="Keyword watches notify you in-app when matching published jobs appear." />
+      <form action={jobAlertAction} className="glass-card flex flex-wrap gap-2 p-4">
         <HiddenLocale locale={locale} />
         <input type="hidden" name="return" value="/account/alerts" />
         <input type="hidden" name="intent" value="create" />
@@ -654,9 +782,11 @@ function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
       {alerts.length ? (
         <ul className="space-y-2">
           {alerts.map((alert) => (
-            <li key={alert.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
-              <span>
-                {alert.query} · {alert.enabled ? "on" : "off"} · {alert.createdAt.slice(0, 10)}
+            <li key={alert.id} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+              <span className="flex flex-wrap items-center gap-2">
+                {alert.query}
+                <StatusPill tone={alert.enabled ? "accent" : "neutral"}>{alert.enabled ? "on" : "off"}</StatusPill>
+                <span className="text-muted">{alert.createdAt.slice(0, 10)}</span>
               </span>
               {alert.enabled ? (
                 <form action={jobAlertAction}>
@@ -671,16 +801,27 @@ function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
           ))}
         </ul>
       ) : (
-        <p>No job alerts yet.</p>
+        <EmptyState locale={locale} title="No job alerts yet" hint="Save a keyword watch above. This list stays empty until you create one." createHref="/jobs" createLabel="Browse jobs" />
       )}
     </div>
   );
 }
 
-function List({ sql, userId }: { sql: string; userId: string }) {
+function List({ sql, userId, locale }: { sql: string; userId: string; locale: string }) {
   const rows = all<Record<string, unknown>>(sql, userId);
-  if (!rows.length) return <p>Nothing here yet.</p>;
-  return <ul className="space-y-2">{rows.map((row) => <li key={String(row.id)} className="rounded-2xl bg-white p-3 dark:bg-white/5">{String(row.title)} · {String(row.status)}</li>)}</ul>;
+  if (!rows.length) {
+    return <EmptyState locale={locale} title="Nothing here yet" hint="Registrations and purchases for this tab stay empty until you take that action on the live site." />;
+  }
+  return (
+    <ul className="space-y-2">
+      {rows.map((row) => (
+        <li key={String(row.id)} className="glass-card flex flex-wrap items-center gap-2 p-3">
+          <span>{String(row.title)}</span>
+          <StatusPill tone="champagne">{String(row.status)}</StatusPill>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function Courses({ locale, userId }: { locale: string; userId: string }) {
@@ -692,20 +833,26 @@ function Courses({ locale, userId }: { locale: string; userId: string }) {
      ORDER BY e.created_at DESC`,
     userId,
   );
-  if (!rows.length) return <p>Nothing here yet.</p>;
+  if (!rows.length) {
+    return (
+      <EmptyState
+        locale={locale}
+        title="No course enrolments"
+        hint="Enrolments appear after you join a published course. Pending payment stays unpaid until Paystack confirms."
+        createHref="/learn"
+        createLabel="Browse courses"
+      />
+    );
+  }
   return (
     <ul className="space-y-2">
       {rows.map((row) => (
-        <li key={row.id} className="space-y-2 rounded-2xl bg-white p-3 dark:bg-white/5">
-          <p>
-            {row.title || row.course_id} · {row.enrolment_status}
-            {row.price_cents != null && row.price_cents > 0 ? (
-              <>
-                {" "}
-                · <Money cents={row.price_cents} />
-              </>
-            ) : null}
-          </p>
+        <li key={row.id} className="glass-card space-y-2 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{row.title || row.course_id}</span>
+            <StatusPill tone={row.enrolment_status === "pending_payment" ? "warn" : "accent"}>{row.enrolment_status}</StatusPill>
+            {row.price_cents != null && row.price_cents > 0 ? <Money cents={row.price_cents} /> : null}
+          </div>
           {row.enrolment_status === "pending_payment" ? (
             <div className="space-y-2">
               <p className="text-sm text-muted">

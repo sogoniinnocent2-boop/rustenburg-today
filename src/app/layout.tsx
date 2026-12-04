@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Newsreader, Source_Sans_3 } from "next/font/google";
 import { FlowMemory } from "@/components/flow";
 import { SubmitGuard } from "@/components/submit-guard";
+import { AnalyticsBeacon } from "@/components/analytics-beacon";
 import { BrandLogo } from "@/components/brand-logo";
 import { t } from "@/lib/i18n";
 import "./globals.css";
@@ -33,6 +34,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <script dangerouslySetInnerHTML={{ __html: flowBoot }} />
         <FlowMemory />
+        <AnalyticsBeacon />
         <SubmitGuard />
         <div className="brand-flow" aria-hidden="true">
           <div className="brand-mark brand-mark-logo">

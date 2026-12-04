@@ -1,4 +1,7 @@
-import { HiddenLocale, Money, button, control } from "@/components/chrome";
+import { Field, HiddenLocale, Money, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction, planAction } from "@/server/actions";
 import { listPendingPosts } from "@/server/community";
 import { homepageBlocks, licencesDue, listSources, reviewQueue } from "@/server/citydesk";
@@ -7,7 +10,7 @@ import { coverageBySection, listAssignments, manageableSections } from "@/server
 import { sourceDiversityReport } from "@/server/multisource";
 import { getMainEditorialStory, listEligibleMainEditorialArticles, listMainEditorialSlots, previewMainEditorial } from "@/server/newsedition";
 import { ContentCms } from "@/components/content-cms";
-import { localePath } from "@/lib/i18n";
+import { localePath, t } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
@@ -91,6 +94,11 @@ export async function CityAdmin({
   );
 }
 
+function deskLabel(locale: string, slug: string): string {
+  const section = sectionBySlug(slug);
+  return section ? t(locale, section.titleKey) : slug;
+}
+
 function DepartmentsDesk({ locale }: { locale: string }) {
   const rows = listAssignments();
   const choices = manageableSections();
@@ -103,85 +111,164 @@ function DepartmentsDesk({ locale }: { locale: string }) {
     else people.set(row.user_id, { user_id: row.user_id, email: row.email, display_name: row.display_name, sections: [row] });
   }
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="space-y-6">
+      <SectionHeading
+        title="Department staffing"
+        as="h2"
+        summary={`${choices.length} manageable desks. One account can hold every desk — do not invent ${choices.length} separate passwords unless you truly need dedicated logins.`}
+      />
       {missing.length ? (
-        <div className="rounded-2xl border border-amber-500/40 bg-amber-50 p-4 text-sm dark:bg-amber-950/30 lg:col-span-2">
-          <p className="font-semibold">{missing.length} department{missing.length === 1 ? "" : "s"} still need a staff assignment</p>
-          <p className="mt-1 text-muted">Assign an existing editor to each desk below, or use “Assign all desks” for a central team account. Dedicated staff accounts can still be created later.</p>
-          <p className="mt-2 font-mono text-xs leading-relaxed">{missing.join(", ")}</p>
+        <div className="glass-card space-y-2 border border-[color-mix(in_srgb,var(--warn)_35%,transparent)] p-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone="warn">{missing.length} unassigned</StatusPill>
+            <p className="font-semibold">
+              {missing.length} department{missing.length === 1 ? "" : "s"} still need a staff assignment
+            </p>
+          </div>
+          <p className="text-muted">
+            Prefer <strong>Assign all desks</strong> for a central editor, or assign one desk at a time. Creating staff is optional and only for people who need their own login.
+          </p>
+          <p className="font-mono text-xs leading-relaxed">{missing.map((slug) => deskLabel(locale, slug)).join(" · ")}</p>
         </div>
       ) : (
-        <div className="rounded-2xl bg-emerald-50 p-4 text-sm dark:bg-emerald-950/30 lg:col-span-2">
+        <div className="glass-card space-y-2 p-4 text-sm">
+          <StatusPill tone="accent">Coverage complete</StatusPill>
           <p className="font-semibold">All {choices.length} manageable desks have at least one assigned editor.</p>
-          <p className="mt-1 text-muted">Coverage is many-to-many: one login can hold every desk, and each desk can have several editors.</p>
+          <p className="text-muted">Coverage is many-to-many: one login can hold every desk, and each desk can have several editors.</p>
         </div>
       )}
-      <form action={departmentAction} className="space-y-3 rounded-2xl bg-white p-4 dark:bg-white/5">
-        <h2 className="font-serif text-2xl">Create department staff</h2>
-        <p className="text-sm">Creates an individual account, assigns one starting department, and writes a one-time password under data/. Add more departments afterwards with the assign form.</p>
-        <HiddenLocale locale={locale} />
-        <input type="hidden" name="intent" value="create" />
-        <input name="displayName" required placeholder="Full name" className={control} />
-        <input name="email" type="email" required placeholder="work@example.com" className={control} />
-        <select name="section" required className={control}>
-          {choices.map((slug) => {
-            const section = sectionBySlug(slug);
-            return <option key={slug} value={slug}>{section ? section.slug : slug}</option>;
-          })}
-        </select>
-        <button className={button}>Create and assign</button>
-      </form>
-      <form action={departmentAction} className="space-y-3 rounded-2xl bg-white p-4 dark:bg-white/5">
-        <h2 className="font-serif text-2xl">Assign another department</h2>
-        <p className="text-sm">One person can hold several departments. Use their existing email to add another section without creating a second login.</p>
-        <HiddenLocale locale={locale} />
-        <input type="hidden" name="intent" value="assign" />
-        <input name="email" type="email" required placeholder="Existing account email" className={control} />
-        <select name="section" required className={control}>
-          {choices.map((slug) => <option key={slug} value={slug}>{slug}</option>)}
-        </select>
-        <button className={button}>Assign department</button>
-      </form>
-      <form action={departmentAction} className="space-y-3 rounded-2xl bg-white p-4 dark:bg-white/5 lg:col-span-2">
-        <h2 className="font-serif text-2xl">Assign all desks to one account</h2>
-        <p className="text-sm">Gives an existing login access to every manageable department workspace ({choices.length} desks). Does not create a new password or account. Audit log records the bulk assignment.</p>
-        <HiddenLocale locale={locale} />
-        <input type="hidden" name="intent" value="assign-all" />
-        <input name="email" type="email" required placeholder="Existing account email" className={control} />
-        <button className={button}>Assign all {choices.length} desks</button>
-      </form>
-      <div className="rounded-2xl bg-white p-4 text-sm dark:bg-white/5 lg:col-span-2">
-        <h3 className="font-serif text-xl">Desk coverage</h3>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <form action={departmentAction} className="glass-card space-y-3 p-4">
+          <SectionHeading
+            title="Create department staff"
+            as="h3"
+            summary="Creates one account, assigns one starting desk, and writes a one-time password under data/. Leave password blank to auto-generate."
+          />
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="create" />
+          <Field label="Full name">
+            <input name="displayName" required placeholder="Full name" className={control} autoComplete="name" />
+          </Field>
+          <Field label="Work email">
+            <input name="email" type="email" required placeholder="work@example.com" className={control} autoComplete="email" />
+          </Field>
+          <Field label="Starting department">
+            <select name="section" required className={control} defaultValue="">
+              <option value="" disabled>
+                Choose a desk
+              </option>
+              {choices.map((slug) => (
+                <option key={slug} value={slug}>
+                  {deskLabel(locale, slug)} ({slug})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Optional password (min 10, letter + number)">
+            <input name="password" type="password" minLength={10} placeholder="Leave blank to auto-generate" className={control} autoComplete="new-password" />
+          </Field>
+          <button className={button}>Create and assign</button>
+        </form>
+
+        <form action={departmentAction} className="glass-card space-y-3 p-4">
+          <SectionHeading
+            title="Assign another department"
+            as="h3"
+            summary="Add one more desk to an existing login without creating a second account."
+          />
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="assign" />
+          <Field label="Existing account email">
+            <input name="email" type="email" required placeholder="editor@example.com" className={control} autoComplete="email" />
+          </Field>
+          <Field label="Department">
+            <select name="section" required className={control} defaultValue="">
+              <option value="" disabled>
+                Choose a desk
+              </option>
+              {choices.map((slug) => (
+                <option key={slug} value={slug}>
+                  {deskLabel(locale, slug)} ({slug})
+                </option>
+              ))}
+            </select>
+          </Field>
+          <button className={button}>Assign department</button>
+        </form>
+
+        <form action={departmentAction} className="glass-card space-y-3 p-4 lg:col-span-2">
+          <SectionHeading
+            title="Assign all desks to one account"
+            as="h3"
+            summary={`Gives an existing login every manageable workspace (${choices.length} desks). Does not create a password or invent ${choices.length} staff rows.`}
+          />
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="assign-all" />
+          <Field label="Existing account email">
+            <input name="email" type="email" required placeholder="editor@example.com" className={control} autoComplete="email" />
+          </Field>
+          <button className={button}>Assign all {choices.length} desks</button>
+        </form>
+      </div>
+
+      <section className="glass-card space-y-3 p-4">
+        <SectionHeading title="Desk coverage" as="h3" summary="Editor counts from department_assignments joined to active users." />
+        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {coverage.map((row) => (
-            <li key={row.section_slug} className="rounded-xl border border-black/5 px-3 py-2 dark:border-white/10">
-              <strong>{row.section_slug}</strong>
-              <p className="text-muted">{row.editors} editor{row.editors === 1 ? "" : "s"}</p>
+            <li key={row.section_slug} className="rounded-xl bg-white/70 px-3 py-2 text-sm dark:bg-white/5">
+              <p className="font-semibold">{deskLabel(locale, row.section_slug)}</p>
+              <p className="text-xs text-muted">{row.section_slug}</p>
+              <StatusPill tone={row.editors ? "accent" : "warn"} className="mt-2">
+                {row.editors} editor{row.editors === 1 ? "" : "s"}
+              </StatusPill>
             </li>
           ))}
         </ul>
-      </div>
-      <ul className="space-y-3 lg:col-span-2">
-        {people.size ? [...people.values()].map((person) => (
-          <li key={person.user_id} className="rounded-2xl bg-white px-4 py-3 text-sm dark:bg-white/5">
-            <p className="font-semibold">{person.display_name} · {person.email} · {person.sections.length} desk{person.sections.length === 1 ? "" : "s"}</p>
-            <ul className="mt-2 space-y-2">
-              {person.sections.map((row) => (
-                <li key={`${row.user_id}-${row.section_slug}`} className="flex flex-wrap items-center justify-between gap-3">
-                  <span><strong>{row.section_slug}</strong> · assigned {row.created_at.slice(0, 10)}</span>
-                  <form action={departmentAction}>
-                    <HiddenLocale locale={locale} />
-                    <input type="hidden" name="intent" value="revoke" />
-                    <input type="hidden" name="userId" value={row.user_id} />
-                    <input type="hidden" name="section" value={row.section_slug} />
-                    <button className={button}>Revoke</button>
-                  </form>
-                </li>
-              ))}
-            </ul>
-          </li>
-        )) : <li className="text-sm">No department assignments yet.</li>}
-      </ul>
+      </section>
+
+      <section className="space-y-3">
+        <SectionHeading title="Assigned people" as="h3" summary="Revoke removes one desk; department_editor role drops only when the person has none left." />
+        {people.size ? (
+          <ul className="space-y-3">
+            {[...people.values()].map((person) => (
+              <li key={person.user_id} className="glass-card space-y-2 px-4 py-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-semibold">
+                    {person.display_name} · {person.email}
+                  </p>
+                  <StatusPill tone="brand">
+                    {person.sections.length} desk{person.sections.length === 1 ? "" : "s"}
+                  </StatusPill>
+                </div>
+                <ul className="space-y-2">
+                  {person.sections.map((row) => (
+                    <li key={`${row.user_id}-${row.section_slug}`} className="flex flex-wrap items-center justify-between gap-3">
+                      <span>
+                        <strong>{deskLabel(locale, row.section_slug)}</strong>
+                        <span className="text-muted"> · {row.section_slug} · assigned {row.created_at.slice(0, 10)}</span>
+                      </span>
+                      <form action={departmentAction}>
+                        <HiddenLocale locale={locale} />
+                        <input type="hidden" name="intent" value="revoke" />
+                        <input type="hidden" name="userId" value={row.user_id} />
+                        <input type="hidden" name="section" value={row.section_slug} />
+                        <button className={button}>Revoke</button>
+                      </form>
+                    </li>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            locale={locale}
+            title="No department assignments yet"
+            hint="Use Assign all desks for a central editor, or create staff only when someone needs a dedicated login."
+          />
+        )}
+      </section>
     </div>
   );
 }
@@ -602,6 +689,10 @@ async function FinanceDesk({ locale }: { locale: string }) {
           <p>analytics_events table is not present.</p>
         ) : (
           <>
+            <p className="text-muted">
+              Real aggregates from analytics_events only (server logPageView + privacy-conscious /api/v1/analytics/collect).
+              Zeros mean no events are on file — figures are never fabricated.
+            </p>
             <p>page_view style · last 7 days: {analytics.pageViews7Days} · last 30 days: {analytics.pageViews30Days}</p>
             <div className="grid gap-4 md:grid-cols-2">
               <div>

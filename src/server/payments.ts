@@ -184,6 +184,30 @@ function feeBpsSetting(key: "marketplace_commission_bps" | "ticket_service_fee_b
   return Number(raw);
 }
 
+/** Public fee readout for organiser/seller honesty copy (basis points → percent). */
+export function platformFeeSummary(): {
+  marketplaceCommissionBps: number;
+  ticketServiceFeeBps: number;
+  marketplaceCommissionPercent: number;
+  ticketServiceFeePercent: number;
+} {
+  ensureReady();
+  const marketplaceCommissionBps = feeBpsSetting("marketplace_commission_bps");
+  const ticketServiceFeeBps = feeBpsSetting("ticket_service_fee_bps");
+  return {
+    marketplaceCommissionBps,
+    ticketServiceFeeBps,
+    marketplaceCommissionPercent: marketplaceCommissionBps / 100,
+    ticketServiceFeePercent: ticketServiceFeeBps / 100,
+  };
+}
+
+/** Estimate net after platform fee — display only; ledger uses the same bps at fulfilment. */
+export function estimateNetAfterFee(grossCents: number, feeBps: number): { feeCents: number; netCents: number } {
+  const feeCents = Math.round((Math.max(0, grossCents) * Math.max(0, feeBps)) / 10_000);
+  return { feeCents, netCents: Math.max(grossCents - feeCents, 0) };
+}
+
 /** Record an owed payout stub. Never marks paid_offline — that is an explicit admin action. */
 function insertPayoutObligation(input: {
   beneficiaryUserId: string;

@@ -1,6 +1,6 @@
 # Google and Facebook sign-in setup
 
-Rustenburg Today uses server-side OAuth. Buttons stay visible but unavailable until credentials exist. Never put client secrets in frontend code or Git.
+Rustenburg Today uses server-side OAuth. Provider buttons are hidden until credentials exist (`googleConfigured` / `appleConfigured` / `facebookConfigured`). Never put client secrets in frontend code or Git.
 
 ## Shared application settings
 
@@ -48,4 +48,4 @@ Local development defaults to `http://localhost:3000`.
 
 ## Honest status without credentials
 
-Without Google or Facebook credentials, Continue with Google / Continue with Facebook show an unavailable message. Automated tests cover that closed state. Live end-to-end provider login remains **BLOCKED** until real credentials and provider approval exist.
+Without Google / Apple / Facebook credentials, auth and account UIs omit those provider buttons (email/password only). API start routes still redirect with a clear “not configured” notice if hit directly. Automated tests cover that closed state. Live end-to-end provider login remains **BLOCKED** until real credentials and provider approval exist.

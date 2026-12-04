@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
-import { Empty, HiddenLocale, Money, Notice, PageIntro, When, button, control } from "@/components/chrome";
-import { PaystackPayForm } from "@/components/paystack-pay";
+import { HiddenLocale, Money, Notice, PageIntro, When, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
+import { PaymentGateNotice, PaystackPayForm } from "@/components/paystack-pay";
 import { publishedTickets } from "@/server/discover";
 import { listMyTickets, listMyUnpaidTicketOrders, organiserEventReport } from "@/server/platform";
 import { ticketOrderAction, ticketPromoAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
 import { currentUser } from "@/server/session";
 import { hasPermission } from "@/server/permissions";
-import { effectivePaymentMode } from "@/server/payments";
+import { effectivePaymentMode, estimateNetAfterFee, platformFeeSummary } from "@/server/payments";
 import { all } from "@/server/db";
 
 export default async function TicketsPage({ params, searchParams }: { params: Promise<{ locale: string }> ; searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -19,6 +22,11 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
   const canScan = user ? hasPermission(user.id, "tickets.scan") : false;
   const canManage = user ? hasPermission(user.id, "tickets.manage") : false;
   const payments = effectivePaymentMode();
+  const fees = platformFeeSummary();
+  const feeCopy =
+    fees.ticketServiceFeeBps > 0
+      ? `Platform ticket service fee is ${fees.ticketServiceFeePercent}% (${fees.ticketServiceFeeBps} bps) of verified paid gross — recorded as an owed payout stub, not an automatic bank transfer.`
+      : "No platform ticket service fee is configured (0 bps). Organiser owed payout net equals verified paid gross until an admin sets ticket_service_fee_bps.";
   const owned = canManage && user ? all<{ id: string; title: string }>("SELECT id, title FROM events WHERE organiser_id = ? AND deleted_at IS NULL ORDER BY start_at DESC", user.id) : [];
   const organiserReports = canManage && user ? owned.map((event) => organiserEventReport(user, event.id)) : [];
   const rows = publishedTickets();
@@ -31,19 +39,29 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
   }
   const list = [...events.values()];
   return (
-    <div>
-      <PageIntro locale={locale} kicker={t(locale, "nav.tickets")} title="Find your experience. Book your place." summary="Published events and the ticket types their organisers have listed. The server calculates the total from the listed price. No platform fee is configured. A free ticket is issued straight away. A priced ticket stays unpaid until a signed payment arrives. Unpaid holds release after 15 minutes." />
+    <div className="surface-dashboard space-y-6 p-4 md:p-6">
+      <PageIntro locale={locale} kicker={t(locale, "nav.tickets")} title="Find your experience. Book your place." summary={`Published events and the ticket types their organisers have listed. The server calculates the total from the listed price. ${feeCopy} A free ticket is issued straight away. A priced ticket stays unpaid until a signed payment arrives. Unpaid holds release after 15 minutes.`} />
       <Notice error={query.error} notice={query.notice === "issued" ? "Your free ticket is issued. The code is listed below." : query.notice === "unpaid" ? "This reservation is unpaid. A priced ticket is issued only after a signed payment." : query.notice} />
-      <p className="mb-4 text-sm">Payment mode: {payments}. A free ticket is issued now. A priced ticket stays unpaid until a signed payment arrives.</p>
-      {user ? null : <p className="mb-4 text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/tickets")}>Sign in</Link> to reserve a ticket, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
+      <PaymentGateNotice />
+      <div className="flex flex-wrap gap-2">
+        <StatusPill tone={payments === "live" ? "accent" : "warn"}>Payment mode: {payments}</StatusPill>
+        {user ? <StatusPill tone={mine.length ? "brand" : "neutral"}>{mine.length} issued ticket{mine.length === 1 ? "" : "s"}</StatusPill> : null}
+        {user && unpaidOrders.length ? <StatusPill tone="warn">{unpaidOrders.length} unpaid hold{unpaidOrders.length === 1 ? "" : "s"}</StatusPill> : null}
+      </div>
+      {user ? null : (
+        <p className="text-sm">
+          <Link className="font-semibold text-emerald" href={localePath(locale, "/auth/sign-in?next=/tickets")}>Sign in</Link> to reserve a ticket, or{" "}
+          <Link className="font-semibold text-emerald" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.
+        </p>
+      )}
       {user && unpaidOrders.length ? (
-        <section className="mb-6 glass-card space-y-3 p-4">
-          <h2 className="font-serif text-2xl">Unpaid reservations</h2>
-          <p className="text-sm text-muted">An unpaid hold is not a ticket. Pay with Paystack only when the provider is enabled; confirmation happens after provider verification.</p>
+        <section className="glass-card space-y-3 p-4">
+          <SectionHeading title="Unpaid reservations" as="h2" summary="An unpaid hold is not a ticket. Pay with Paystack only when the provider is enabled; confirmation happens after provider verification." />
           {unpaidOrders.map((order) => (
             <div key={String(order.id)} className="flex flex-wrap items-center justify-between gap-3 text-sm">
               <p>
-                {String(order.title)} · {String(order.ticket_type)} · qty {Number(order.quantity)} · <Money cents={Number(order.amount_cents)} /> · unpaid
+                {String(order.title)} · {String(order.ticket_type)} · qty {Number(order.quantity)} · <Money cents={Number(order.amount_cents)} />{" "}
+                <StatusPill tone="warn">unpaid</StatusPill>
               </p>
               <PaystackPayForm locale={locale} referenceType="ticket" referenceId={String(order.id)} returnPath="/tickets" />
             </div>
@@ -51,34 +69,51 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
         </section>
       ) : null}
       {user ? (
-        <section className="mb-6 glass-card space-y-3 p-4">
-          <h2 className="font-serif text-2xl">Your tickets</h2>
-          {mine.length ? mine.map((ticket) => {
-            const code = String(ticket.code);
-            const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(code)}`;
-            return (
-            <div key={code} className="flex flex-wrap items-start gap-4 text-sm">
-              {ticket.status === "issued" ? (
-                // External QR helper — no offline scanner claim beyond existing scanTicket.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={qrSrc} alt={`QR for ticket ${code}`} width={160} height={160} className="rounded-lg border bg-white p-1" />
-              ) : null}
-              <div className="space-y-1">
-                <p>{String(ticket.title)}{ticket.venue ? ` · ${ticket.venue}` : ""} · {String(ticket.status)} · {String(ticket.payment_status)}</p>
-                <p className="font-mono text-base tracking-wide">{code}</p>
-                {ticket.status === "issued" ? (
-                  <form action={ticketScanAction} className="mt-1 flex flex-wrap gap-2">
-                    <HiddenLocale locale={locale} />
-                    <input type="hidden" name="intent" value="refund" />
-                    <input type="hidden" name="code" value={code} />
-                    <input name="reason" required placeholder="Why you are asking for a refund" className={control} />
-                    <button className={button}>Request refund</button>
-                  </form>
-                ) : null}
-              </div>
-            </div>
-          );
-          }) : <p className="text-sm text-muted">No issued tickets yet. An unpaid reservation is not a ticket.</p>}
+        <section className="glass-card space-y-3 p-4">
+          <SectionHeading title="Your tickets" as="h2" summary="Issued tickets from issued_tickets for this account. Unpaid holds never appear here." />
+          {mine.length ? (
+            mine.map((ticket) => {
+              const code = String(ticket.code);
+              const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(code)}`;
+              return (
+                <div key={code} className="flex flex-wrap items-start gap-4 text-sm">
+                  {ticket.status === "issued" ? (
+                    // External QR helper — no offline scanner claim beyond existing scanTicket.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={qrSrc} alt={`QR for ticket ${code}`} width={160} height={160} className="rounded-lg border bg-white p-1" />
+                  ) : null}
+                  <div className="space-y-1">
+                    <p>
+                      {String(ticket.title)}
+                      {ticket.venue ? ` · ${ticket.venue}` : ""}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <StatusPill tone={ticket.status === "issued" ? "accent" : "warn"}>{String(ticket.status)}</StatusPill>
+                      <StatusPill tone={String(ticket.payment_status) === "paid" || String(ticket.payment_status) === "free" ? "brand" : "neutral"}>
+                        {String(ticket.payment_status)}
+                      </StatusPill>
+                    </div>
+                    <p className="font-mono text-base tracking-wide">{code}</p>
+                    {ticket.status === "issued" ? (
+                      <form action={ticketScanAction} className="mt-1 flex flex-wrap gap-2">
+                        <HiddenLocale locale={locale} />
+                        <input type="hidden" name="intent" value="refund" />
+                        <input type="hidden" name="code" value={code} />
+                        <input name="reason" required placeholder="Why you are asking for a refund" className={control} />
+                        <button className={button}>Request refund</button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            })
+          ) : (
+            <EmptyState
+              locale={locale}
+              title="No issued tickets yet"
+              hint="An unpaid reservation is not a ticket. Free tickets issue immediately; priced tickets appear here only after verified payment."
+            />
+          )}
           {canScan ? (
             <form action={ticketScanAction} className="flex flex-wrap gap-2">
               <HiddenLocale locale={locale} />
@@ -89,6 +124,7 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
           ) : null}
         </section>
       ) : null}
+      <SectionHeading title="Published events" as="h2" summary="Ticket types listed by organisers on published events." />
       {list.length ? (
         <div className="space-y-4">
           {list.map((event) => (
@@ -125,10 +161,18 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             </article>
           ))}
         </div>
-      ) : <Empty locale={locale} />}
+      ) : (
+        <EmptyState
+          locale={locale}
+          title="No ticketed events yet"
+          hint="When organisers publish events with ticket types, they appear here for reservation and QR check-in."
+          createHref="/events/new"
+          createLabel="Create an event"
+        />
+      )}
       {canManage && owned.length ? (
-        <section className="glass-card mt-6 space-y-3 p-4">
-          <h2 className="font-serif text-2xl">Organiser</h2>
+        <section className="glass-card space-y-3 p-4">
+          <SectionHeading title="Organiser" as="h2" summary="Sales figures come from ticket_orders and issued_tickets for events you own." />
           {organiserReports.length ? (
             <div className="space-y-4 text-sm">
               <p className="font-semibold">Sales and attendance</p>
@@ -138,7 +182,10 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                   <p>
                     Sold/paid {report.soldPaid} · Checked in {report.checkedIn} · Refund requested {report.refundRequested} · Unpaid holds {report.unpaidHolds} · Gross paid <Money cents={report.grossPaidCents} /> · Owed payout net <Money cents={report.owedPayoutNetCents} />
                   </p>
-                  <p className="text-xs text-muted">Owed payout net is a ledger stub for offline bank settlement — not an automatic Paystack Transfer.</p>
+                  <p className="text-xs text-muted">
+                    Fee at {fees.ticketServiceFeeBps} bps on gross ≈ <Money cents={estimateNetAfterFee(report.grossPaidCents, fees.ticketServiceFeeBps).feeCents} /> platform / estimated net{" "}
+                    <Money cents={estimateNetAfterFee(report.grossPaidCents, fees.ticketServiceFeeBps).netCents} />. Owed payout net is a ledger stub for offline bank settlement — not an automatic Paystack Transfer.
+                  </p>
                   {report.ticketTypes.length ? (
                     <ul className="space-y-1">
                       {report.ticketTypes.map((row) => (

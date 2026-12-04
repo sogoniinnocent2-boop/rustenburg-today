@@ -106,3 +106,29 @@ export function logPageView(path: string, userId: string | null): void {
   const clean = path.trim().slice(0, 240) || "/";
   track("page_view", "page", clean, userId);
 }
+
+/** Public beacon allowlist — no invented marketing events, no IP/UA columns. */
+const PUBLIC_ANALYTICS_EVENTS = new Set(["page_view"]);
+
+/**
+ * Privacy-conscious public collect: allowlisted event names only, path stripped of query,
+ * optional session user id, never stores IP/UA. Caller must rate-limit.
+ */
+export function collectPublicAnalytics(
+  eventName: string,
+  path: string | null | undefined,
+  userId: string | null,
+): { event: string; path: string; recorded: boolean } {
+  const event = eventName.trim().slice(0, 64);
+  if (!PUBLIC_ANALYTICS_EVENTS.has(event)) {
+    throw new AppError(400, "That analytics event is not accepted");
+  }
+  const raw = String(path || "/").trim();
+  const clean = (raw.split("?")[0] || "/").replace(/\/{2,}/g, "/").slice(0, 240) || "/";
+  if (/^\/(?:[a-z]{2}\/)?(?:admin|account|my|department|desk|auth|safetrack|payments)(?:\/|$)/i.test(clean)) {
+    // Do not record private shells via the public beacon.
+    return { event, path: clean, recorded: false };
+  }
+  track(event, "page", clean, userId);
+  return { event, path: clean, recorded: true };
+}

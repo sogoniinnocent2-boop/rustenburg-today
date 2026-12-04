@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { localePath } from "@/lib/i18n";
 import { HiddenLocale, Money, Notice, button, control } from "@/components/chrome";
-import { PaystackPayForm } from "@/components/paystack-pay";
+import { PaymentGateNotice, PaystackPayForm } from "@/components/paystack-pay";
 import { planAction } from "@/server/actions";
 import { activePlan, listPlans, resolveSubscriptionAmount, revenueLines, type PlanAudience } from "@/server/commercial";
 import { all } from "@/server/db";
@@ -56,6 +56,7 @@ export default async function PlansPage({
         </p>
       </div>
       <Notice error={query.error} notice={query.notice} />
+      <PaymentGateNotice />
       <div className="flex flex-wrap gap-2">
         {TABS.map((tab) => (
           <Link

@@ -4,6 +4,9 @@ import { localePath, t } from "@/lib/i18n";
 import { divisionForSlug, divisions } from "@/lib/divisions";
 import { sectionBySlug } from "@/lib/sections";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { SectionHeading } from "@/components/ui/SectionHeading";
+import { StatusPill } from "@/components/ui/StatusPill";
 import { DeskSwitcher } from "@/components/desk-switcher";
 import { newsCategories } from "@/server/editorial";
 import { businessCategories } from "@/server/commerce";
@@ -53,9 +56,13 @@ export default async function DepartmentPage({
     : assignedSections(user.id);
   if (!mine.length) {
     return (
-      <div>
+      <div className="surface-dashboard space-y-4 p-4 md:p-6">
         <PageIntro locale={locale} title="Content desk" summary="This account is not assigned to a department yet." />
-        <p className="rounded-2xl bg-white p-6 dark:bg-white/5">Ask an administrator to assign you under Admin → Departments so you can publish headlines and page updates.</p>
+        <EmptyState
+          locale={locale}
+          title="No department assignment"
+          hint="Ask an administrator to assign you under Admin → Departments (or Assign all desks for a central login). Auth is fine — this account simply has zero department_assignments rows."
+        />
       </div>
     );
   }
@@ -81,27 +88,31 @@ export default async function DepartmentPage({
       { id: "other", label: "Other desks" },
     ];
     return (
-      <div>
+      <div className="surface-dashboard space-y-6 p-4 md:p-6">
         <PageIntro
           locale={locale}
           title="Your content desks"
           summary={`${user.displayName} · ${mine.length} department${mine.length === 1 ? "" : "s"} on this login. Switch desks without signing out — each workspace keeps its own stories and records.`}
         />
-        <Notice error={query.error} notice={query.notice} />
-        <p className="mb-4 max-w-2xl text-sm">Department accounts own the live content for this website. Publish what residents should see on the home page and section pages. Actions stay attributed to {user.displayName}.</p>
+        <Notice error={query.error} notice={query.notice === "staff-created" ? "Staff account created. One-time password is in data/." : query.notice} />
+        <div className="flex flex-wrap gap-2">
+          <StatusPill tone="brand">{mine.length} desk{mine.length === 1 ? "" : "s"}</StatusPill>
+          <StatusPill tone="champagne">{user.displayName}</StatusPill>
+        </div>
+        <p className="max-w-2xl text-sm">Department accounts own the live content for this website. Publish what residents should see on the home page and section pages. Actions stay attributed to {user.displayName}.</p>
         <div className="space-y-8">
           {orderedDivisions.map((division) => {
             const cards = deskCards.filter((desk) => desk.divisionId === division.id);
             if (!cards.length) return null;
             return (
               <section key={division.id}>
-                <h2 className="mb-3 font-serif text-2xl">{division.label}</h2>
-                <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <SectionHeading title={division.label} as="h2" />
+                <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {cards.map((desk) => (
                     <li key={desk.slug}>
-                      <Link className="block rounded-2xl bg-white px-4 py-5 transition hover:-translate-y-0.5 dark:bg-white/5" href={localePath(locale, `/department/${desk.slug}`)}>
-                        <strong className="font-serif text-2xl">{desk.label}</strong>
-                        <p className="mt-1 text-sm text-muted">Publish headlines and updates for /{desk.slug}</p>
+                      <Link className="glass-card lift block space-y-1 px-4 py-5 transition" href={localePath(locale, `/department/${desk.slug}`)}>
+                        <strong className="font-serif text-2xl text-forest dark:text-cloud">{desk.label}</strong>
+                        <p className="text-sm text-muted">Publish headlines and updates for /{desk.slug}</p>
                       </Link>
                     </li>
                   ))}
@@ -123,7 +134,7 @@ export default async function DepartmentPage({
   const totalReactions = report.reduce((sum, row) => sum + row.reactions, 0);
 
   return (
-    <div>
+    <div className="surface-dashboard space-y-4 p-4 md:p-6">
       <PageIntro locale={locale} title={`${t(locale, meta.titleKey)} content desk`} summary={`${user.displayName} · keep /${active} informative for the public site.`} />
       <Notice error={query.error} notice={query.notice === "published" ? "Published on the public department page." : query.notice === "draft" ? "Saved as a draft." : query.notice === "staff-created" ? "Staff account created. One-time password is in data/." : query.notice} />
       <p className="mb-4 text-sm"><Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/department")}>All content desks</Link></p>

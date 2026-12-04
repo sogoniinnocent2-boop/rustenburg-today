@@ -2,8 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { localePath, t } from "@/lib/i18n";
 import { HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PaymentGateNotice } from "@/components/paystack-pay";
 import { cartAction } from "@/server/actions";
 import { listCart } from "@/server/commerce";
+import { platformFeeSummary } from "@/server/payments";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
 
@@ -21,11 +24,16 @@ export default async function CartPage({
   logPageView("/cart", user.id);
   const items = listCart(user.id);
   const totalCents = items.reduce((sum, item) => sum + Number(item.price_cents || 0) * Number(item.quantity || 0), 0);
+  const fees = platformFeeSummary();
 
   return (
     <div className="space-y-6">
       <PageIntro locale={locale} kicker={t(locale, "nav.marketplace")} title="Cart" summary="Items you added stay here until you check out. Checkout creates unpaid marketplace order records; they are paid only after the payment provider confirms." />
       <Notice error={query.error} notice={query.notice} />
+      <PaymentGateNotice />
+      <p className="text-sm text-muted">
+        Listed prices are seller totals. Platform commission after verified payment: {fees.marketplaceCommissionPercent}% ({fees.marketplaceCommissionBps} bps).
+      </p>
       {items.length ? (
         <ul className="space-y-3">
           {items.map((item) => (
@@ -59,33 +67,46 @@ export default async function CartPage({
           ))}
         </ul>
       ) : (
-        <p className="text-sm">Your cart is empty. Browse the marketplace to add a listing.</p>
+        <EmptyState
+          locale={locale}
+          title="Your cart is empty"
+          hint="Browse the marketplace and add a listing. Checkout still creates an unpaid order until Paystack verifies payment."
+          createHref="/marketplace"
+          createLabel="Browse marketplace"
+        />
       )}
-      <p className="text-sm">
-        Subtotal: <Money cents={totalCents} />
-      </p>
       {items.length ? (
-        <form action={cartAction} className="glass-card max-w-md space-y-3 p-4">
-          <HiddenLocale locale={locale} />
-          <input type="hidden" name="intent" value="checkout" />
-          <input type="hidden" name="return" value="/cart" />
-          <label className="block text-sm">
-            Fulfilment
-            <select name="fulfilment" className={`${control} mt-1`}>
-              <option value="collection">Collection</option>
-              <option value="delivery">Delivery</option>
-            </select>
-          </label>
-          <label className="block text-sm">
-            Notes
-            <textarea name="notes" className={`${control} mt-1`} rows={2} />
-          </label>
-          <button className={button}>Check out (creates unpaid order)</button>
-        </form>
+        <>
+          <p className="text-sm">
+            Subtotal: <Money cents={totalCents} />
+          </p>
+          <form action={cartAction} className="glass-card max-w-md space-y-3 p-4">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="checkout" />
+            <input type="hidden" name="return" value="/cart" />
+            <label className="block text-sm">
+              Fulfilment
+              <select name="fulfilment" className={`${control} mt-1`}>
+                <option value="collection">Collection</option>
+                <option value="delivery">Delivery</option>
+              </select>
+            </label>
+            <label className="block text-sm">
+              Notes
+              <textarea name="notes" className={`${control} mt-1`} rows={2} />
+            </label>
+            <button className={button}>Check out (creates unpaid order)</button>
+            <p className="text-xs text-muted">After checkout you can pay from Account → Orders only when Paystack secrets are configured. This button never marks paid.</p>
+          </form>
+        </>
       ) : null}
       <p className="text-sm">
         <Link className="font-semibold" href={localePath(locale, "/marketplace")}>
           Back to marketplace
+        </Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/account/orders")}>
+          Orders
         </Link>
       </p>
     </div>
