@@ -11,7 +11,8 @@ import { localePath } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
 import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
-import { analyticsSnapshot, financeSnapshot } from "@/server/finance";
+import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
+import { listOwedPayoutObligations } from "@/server/payments";
 import { currentUser } from "@/server/session";
 
 export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
@@ -248,6 +249,46 @@ function ReporterQueue({ locale }: { locale: string }) {
   );
 }
 
+function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: FinanceSnapshot }) {
+  const owed = listOwedPayoutObligations(40);
+  return (
+    <section className="glass-card space-y-3 p-4 text-sm">
+      <h2 className="font-serif text-2xl">Seller / organiser payouts owed</h2>
+      <p className="text-muted">
+        Honest obligation stubs after verified marketplace or ticket payment. Nothing here is auto-paid —
+        mark paid_offline only after an offline transfer. Count {finance.owedPayoutObligations.count} · net{" "}
+        <Money cents={finance.owedPayoutObligations.netCents} /> · gross{" "}
+        <Money cents={finance.owedPayoutObligations.grossCents} />
+      </p>
+      {owed.length ? (
+        <ul className="space-y-3">
+          {owed.map((row) => (
+            <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+              <p>
+                {row.reference_type} · {row.reference_id.slice(0, 8)}… · beneficiary {row.beneficiary_user_id.slice(0, 8)}…
+              </p>
+              <p>
+                Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net{" "}
+                <Money cents={row.net_cents} /> · {row.status}
+              </p>
+              <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="intent" value="payout_offline" />
+                <input type="hidden" name="return" value="/admin/finance" />
+                <input type="hidden" name="id" value={row.id} />
+                <input name="notes" placeholder="Offline payment note (optional)" className={control} />
+                <button className={button}>Mark paid offline</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>0 owed payout obligations.</p>
+      )}
+    </section>
+  );
+}
+
 async function FinanceDesk({ locale }: { locale: string }) {
   const user = await currentUser();
   if (!user) return <p className="text-sm">Sign in required.</p>;
@@ -304,6 +345,7 @@ async function FinanceDesk({ locale }: { locale: string }) {
         <p>Abandoned ticket holds (&gt;15m unpaid or released): {finance.abandonedTicketHolds}</p>
         <p>Subscriptions expiring within 7 days: {finance.expiringSubscriptions.length}</p>
       </section>
+      <PayoutObligationsDesk locale={locale} finance={finance} />
       <section className="glass-card space-y-3 p-4 text-sm">
         <h2 className="font-serif text-2xl">Commission and fees</h2>
         <p>

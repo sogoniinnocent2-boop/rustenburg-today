@@ -115,6 +115,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyEducationCertificatesAndTicketSalesWindows(db);
   applySubscriptionPeriodAndJobKind(db);
   applyRenewalReminder(db);
+  applyPayoutObligations(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -467,6 +468,35 @@ function applyRenewalReminder(db: DatabaseSync): void {
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0031_renewal_reminder",
+    new Date().toISOString(),
+  );
+}
+
+/** Honest seller/organiser payout obligation ledger. Status stays owed until an admin marks paid_offline. */
+function applyPayoutObligations(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0032_payout_obligations")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payout_obligations (
+      id TEXT PRIMARY KEY,
+      beneficiary_user_id TEXT NOT NULL REFERENCES users(id),
+      reference_type TEXT NOT NULL,
+      reference_id TEXT NOT NULL,
+      gross_cents INTEGER NOT NULL,
+      fee_cents INTEGER NOT NULL,
+      net_cents INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'owed',
+      created_at TEXT NOT NULL,
+      notes TEXT,
+      UNIQUE (reference_type, reference_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_payout_obligations_status ON payout_obligations(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payout_obligations_beneficiary ON payout_obligations(beneficiary_user_id, status);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0032_payout_obligations",
     new Date().toISOString(),
   );
 }

@@ -156,12 +156,12 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
           <form action={ticketTypeAction} className="grid gap-2">
             <HiddenLocale locale={locale} />
             <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
-            <input name="name" required placeholder="Ticket type" className={control} />
+            <input name="name" required placeholder="e.g. General, VIP, or Early bird" className={control} />
             <input name="price" placeholder="Price in rands, such as 150.00" className={control} />
             <input name="capacity" type="number" min={0} placeholder="Capacity" className={control} />
             <input name="sales_start" type="datetime-local" placeholder="Sales start (optional early bird)" className={control} title="Sales open at" />
             <input name="sales_end" type="datetime-local" placeholder="Sales end (optional)" className={control} title="Sales close at" />
-            <p className="text-xs text-muted">Optional sales window for early-bird or timed ticket types. Leave blank for always-on sales.</p>
+            <p className="text-xs text-muted">Free-form name — suggested categories: General, VIP, Early bird. Optional sales window for early-bird or timed types; leave blank for always-on sales.</p>
             <button className={button}>Add ticket type</button>
           </form>
           <form action={complimentaryAction} className="grid gap-2">

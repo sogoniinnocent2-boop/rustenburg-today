@@ -28,6 +28,8 @@ export type FinanceSnapshot = {
   abandonedTicketHolds: number;
   /** Marketplace orders still unpaid more than 24 hours after creation (left unpaid; not auto-cancelled). */
   abandonedOrders: number;
+  /** Seller/organiser payout stubs still owed (not auto-paid). */
+  owedPayoutObligations: { count: number; netCents: number; grossCents: number };
   expiringSubscriptions: ExpiringSubscription[];
   marketplaceCommissionBps: number;
   ticketServiceFeeBps: number;
@@ -124,6 +126,15 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
   const marketplace = parseBps(setting("marketplace_commission_bps", ""));
   const ticketFee = parseBps(setting("ticket_service_fee_bps", ""));
 
+  const owedPayout = tableExists("payout_obligations")
+    ? get<{ count: number; netCents: number; grossCents: number }>(
+        `SELECT COUNT(*) as count,
+                COALESCE(SUM(net_cents), 0) as netCents,
+                COALESCE(SUM(gross_cents), 0) as grossCents
+         FROM payout_obligations WHERE status = 'owed'`,
+      )
+    : { count: 0, netCents: 0, grossCents: 0 };
+
   return {
     verifiedPayments,
     refunds: {
@@ -135,10 +146,16 @@ export function financeSnapshot(user: SessionUser): FinanceSnapshot {
     unpaidTicketOrders,
     abandonedTicketHolds,
     abandonedOrders,
+    owedPayoutObligations: {
+      count: Number(owedPayout?.count ?? 0),
+      netCents: Number(owedPayout?.netCents ?? 0),
+      grossCents: Number(owedPayout?.grossCents ?? 0),
+    },
     expiringSubscriptions,
     marketplaceCommissionBps: marketplace.value,
     ticketServiceFeeBps: ticketFee.value,
-    marketplaceCommissionNote: "not configured as revenue until payouts exist",
+    marketplaceCommissionNote:
+      "Platform fees appear as owed payout obligations after verified payment. Marking paid_offline is a manual admin step — nothing auto-pays sellers.",
   };
 }
 

@@ -8,9 +8,15 @@ import { createEvent, publishEvent } from "../src/server/city";
 import { createOrder, createProduct, moderateProduct } from "../src/server/commerce";
 import { get, run } from "../src/server/db";
 import { AppError } from "../src/server/errors";
+import { createHmac } from "node:crypto";
 import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn, financeSnapshot, setFinanceFeeSettings } from "../src/server/finance";
 import { useTestDatabase } from "../src/server/init";
-import { paymentProviderStatus } from "../src/server/payments";
+import {
+  applyPaymentWebhook,
+  listOwedPayoutObligations,
+  markPayoutObligationPaidOffline,
+  paymentProviderStatus,
+} from "../src/server/payments";
 import { grantRole } from "../src/server/permissions";
 import { addTicketType, createTicketOrder, releaseExpiredTicketHolds } from "../src/server/platform";
 import { putSetting, setting } from "../src/server/store";
@@ -80,10 +86,13 @@ test("financeSnapshot returns zeros for an empty ledger and requires admin.acces
   assert.equal(snap.unpaidTicketOrders, 0);
   assert.equal(snap.abandonedTicketHolds, 0);
   assert.equal(snap.abandonedOrders, 0);
+  assert.equal(snap.owedPayoutObligations.count, 0);
+  assert.equal(snap.owedPayoutObligations.netCents, 0);
+  assert.equal(snap.owedPayoutObligations.grossCents, 0);
   assert.deepEqual(snap.expiringSubscriptions, []);
   assert.equal(snap.marketplaceCommissionBps, 0);
   assert.equal(snap.ticketServiceFeeBps, 0);
-  assert.match(snap.marketplaceCommissionNote, /not configured as revenue until payouts exist/i);
+  assert.match(snap.marketplaceCommissionNote, /owed payout obligations/i);
   const analytics = analyticsSnapshot(admin);
   assert.equal(analytics.available, true);
   assert.equal(analytics.pageViews7Days, 0);
@@ -210,4 +219,134 @@ test("confirmPaystackReturn never invents paid state and can verify via mock", a
   const snap = financeSnapshot(admin);
   assert.equal(snap.unpaidOrders, 0);
   assert.ok(snap.verifiedPayments.some((line) => line.reference_type === "order" && line.payments >= 1));
+});
+
+test("fulfilVerifiedPayment creates owed payout obligations for marketplace and ticket orders", () => {
+  setFinanceFeeSettings(admin, { marketplaceCommissionBps: "250", ticketServiceFeeBps: "150" });
+  grantRole(seller.id, "event_organiser");
+  grantRole(buyer.id, "ticket_buyer");
+  const organiser = loadUser(seller.id)!;
+  const ticketBuyer = loadUser(buyer.id)!;
+
+  const product = createProduct(seller, {
+    title: "Payout kettle",
+    description: "Used only to assert seller payout obligations after webhook fulfilment.",
+    priceRands: "100.00",
+    condition: "used",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+
+  const orderBody = JSON.stringify({
+    event_id: `payout-order-${order.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: order.id,
+    amount_cents: 10000,
+    currency: "ZAR",
+  });
+  const orderSig = createHmac("sha256", "test-secret").update(orderBody).digest("hex");
+  assert.equal(applyPaymentWebhook(orderBody, orderSig).status, "processed");
+
+  const orderObligation = get<{
+    beneficiary_user_id: string;
+    gross_cents: number;
+    fee_cents: number;
+    net_cents: number;
+    status: string;
+  }>("SELECT beneficiary_user_id, gross_cents, fee_cents, net_cents, status FROM payout_obligations WHERE reference_type = 'order' AND reference_id = ?", order.id);
+  assert.ok(orderObligation);
+  assert.equal(orderObligation.beneficiary_user_id, seller.id);
+  assert.equal(orderObligation.gross_cents, 10000);
+  assert.equal(orderObligation.fee_cents, 250); // round(10000 * 250 / 10000)
+  assert.equal(orderObligation.net_cents, 9750);
+  assert.equal(orderObligation.status, "owed");
+
+  const event = createEvent(organiser, {
+    title: "Payout night",
+    description: "Used only to assert organiser payout obligations after ticket webhook fulfilment.",
+    category: "music",
+    start: "2026-12-22T18:00:00.000Z",
+  });
+  publishEvent(admin, event.id);
+  const ticketId = addTicketType(organiser, event.id, { name: "VIP", priceCents: 2000, capacity: 10 });
+  const ticketOrder = createTicketOrder(ticketBuyer, ticketId, 1);
+
+  const ticketBody = JSON.stringify({
+    event_id: `payout-ticket-${ticketOrder.id}`,
+    type: "payment.succeeded",
+    reference_type: "ticket",
+    reference_id: ticketOrder.id,
+    amount_cents: 2000,
+    currency: "ZAR",
+  });
+  const ticketSig = createHmac("sha256", "test-secret").update(ticketBody).digest("hex");
+  assert.equal(applyPaymentWebhook(ticketBody, ticketSig).status, "processed");
+
+  const ticketObligation = get<{
+    beneficiary_user_id: string;
+    fee_cents: number;
+    net_cents: number;
+    status: string;
+  }>("SELECT beneficiary_user_id, fee_cents, net_cents, status FROM payout_obligations WHERE reference_type = 'ticket' AND reference_id = ?", ticketOrder.id);
+  assert.ok(ticketObligation);
+  assert.equal(ticketObligation.beneficiary_user_id, organiser.id);
+  assert.equal(ticketObligation.fee_cents, 30); // round(2000 * 150 / 10000)
+  assert.equal(ticketObligation.net_cents, 1970);
+  assert.equal(ticketObligation.status, "owed");
+
+  const snap = financeSnapshot(admin);
+  assert.ok(snap.owedPayoutObligations.count >= 2);
+  assert.ok(snap.owedPayoutObligations.netCents >= 9750 + 1970);
+
+  // Fulfilment never auto-marks paid_offline
+  assert.equal(listOwedPayoutObligations().some((row) => row.reference_id === order.id), true);
+});
+
+test("admin can mark payout obligation paid_offline with payments.reconcile", () => {
+  setFinanceFeeSettings(admin, { marketplaceCommissionBps: "100", ticketServiceFeeBps: "0" });
+  const product = createProduct(seller, {
+    title: "Offline payout lamp",
+    description: "Used only to assert manual paid_offline marking for payout obligations.",
+    priceRands: "50.00",
+    condition: "used",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+  const body = JSON.stringify({
+    event_id: `payout-offline-${order.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: order.id,
+    amount_cents: 5000,
+    currency: "ZAR",
+  });
+  const signature = createHmac("sha256", "test-secret").update(body).digest("hex");
+  assert.equal(applyPaymentWebhook(body, signature).status, "processed");
+
+  const obligation = get<{ id: string; status: string }>(
+    "SELECT id, status FROM payout_obligations WHERE reference_type = 'order' AND reference_id = ?",
+    order.id,
+  );
+  assert.ok(obligation);
+  assert.equal(obligation.status, "owed");
+
+  assert.throws(
+    () => markPayoutObligationPaidOffline(buyer, obligation.id, "nope"),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+
+  markPayoutObligationPaidOffline(admin, obligation.id, "EFT proof #42");
+  assert.equal(
+    get<{ status: string }>("SELECT status FROM payout_obligations WHERE id = ?", obligation.id)?.status,
+    "paid_offline",
+  );
+  assert.equal(listOwedPayoutObligations().some((row) => row.id === obligation.id), false);
+
+  const snap = financeSnapshot(admin);
+  assert.equal(
+    get<{ c: number }>("SELECT COUNT(*) as c FROM payout_obligations WHERE id = ? AND status = 'owed'", obligation.id)?.c,
+    0,
+  );
+  void snap;
 });

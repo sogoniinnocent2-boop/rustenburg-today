@@ -3,7 +3,7 @@ import { z } from "zod";
 import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
-import { requirePermission } from "./permissions";
+import { hasPermission, requirePermission } from "./permissions";
 import { audit, setting } from "./store";
 import type { SessionUser } from "./auth";
 import { issueTicketCodes } from "./platform";
@@ -57,6 +57,86 @@ function assertPaystackReady(): string {
   return secret;
 }
 
+function feeBpsSetting(key: "marketplace_commission_bps" | "ticket_service_fee_bps"): number {
+  const raw = setting(key, "").trim();
+  if (!raw || !/^\d+$/.test(raw)) return 0;
+  return Number(raw);
+}
+
+/** Record an owed payout stub. Never marks paid_offline — that is an explicit admin action. */
+function insertPayoutObligation(input: {
+  beneficiaryUserId: string;
+  referenceType: "order" | "ticket";
+  referenceId: string;
+  grossCents: number;
+  feeBps: number;
+  stamp: string;
+}): void {
+  const existing = get<{ id: string }>(
+    "SELECT id FROM payout_obligations WHERE reference_type = ? AND reference_id = ?",
+    input.referenceType,
+    input.referenceId,
+  );
+  if (existing) return;
+  const feeCents = Math.round((input.grossCents * input.feeBps) / 10_000);
+  const netCents = Math.max(input.grossCents - feeCents, 0);
+  run(
+    `INSERT INTO payout_obligations
+      (id, beneficiary_user_id, reference_type, reference_id, gross_cents, fee_cents, net_cents, status, created_at, notes)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'owed', ?, NULL)`,
+    newId(),
+    input.beneficiaryUserId,
+    input.referenceType,
+    input.referenceId,
+    input.grossCents,
+    feeCents,
+    netCents,
+    input.stamp,
+  );
+}
+
+export function markPayoutObligationPaidOffline(user: SessionUser, obligationId: string, notes?: string | null): void {
+  ensureReady();
+  if (!hasPermission(user.id, "payments.reconcile") && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(403, "You do not have permission to do that");
+  }
+  const row = get<{ id: string; status: string }>("SELECT id, status FROM payout_obligations WHERE id = ?", obligationId);
+  if (!row) throw new AppError(404, "Payout obligation not found");
+  if (row.status === "paid_offline") return;
+  if (row.status === "cancelled") throw new AppError(409, "A cancelled obligation cannot be marked paid offline");
+  const stamp = new Date().toISOString();
+  const note = notes?.trim() || null;
+  run(
+    "UPDATE payout_obligations SET status = 'paid_offline', notes = COALESCE(?, notes) WHERE id = ?",
+    note ? `${note} · marked ${stamp}` : `Marked paid offline ${stamp}`,
+    obligationId,
+  );
+  audit(user.id, "payout.paid_offline", "payout_obligation", obligationId, { previous: row.status });
+}
+
+export function listOwedPayoutObligations(limit = 50): Array<{
+  id: string;
+  beneficiary_user_id: string;
+  reference_type: string;
+  reference_id: string;
+  gross_cents: number;
+  fee_cents: number;
+  net_cents: number;
+  status: string;
+  created_at: string;
+  notes: string | null;
+}> {
+  ensureReady();
+  return all(
+    `SELECT id, beneficiary_user_id, reference_type, reference_id, gross_cents, fee_cents, net_cents, status, created_at, notes
+     FROM payout_obligations
+     WHERE status = 'owed'
+     ORDER BY created_at ASC
+     LIMIT ?`,
+    Math.min(Math.max(limit, 1), 200),
+  );
+}
+
 export function fulfilVerifiedPayment(
   referenceType: PaymentReferenceType,
   referenceId: string,
@@ -82,7 +162,10 @@ export function fulfilVerifiedPayment(
     );
     if (!inserted) return;
     if (referenceType === "order") {
-      const order = get<{ total_cents: number; buyer_id: string; payment_status: string }>("SELECT total_cents, buyer_id, payment_status FROM marketplace_orders WHERE id = ?", referenceId);
+      const order = get<{ total_cents: number; buyer_id: string; seller_id: string; payment_status: string }>(
+        "SELECT total_cents, buyer_id, seller_id, payment_status FROM marketplace_orders WHERE id = ?",
+        referenceId,
+      );
       if (!order) throw new AppError(404, "Order not found");
       if (order.payment_status === "paid") return;
       if (order.total_cents !== amountCents) throw new AppError(409, "Amount does not match the order");
@@ -98,6 +181,14 @@ export function fulfilVerifiedPayment(
         stamp,
         stamp,
       );
+      insertPayoutObligation({
+        beneficiaryUserId: order.seller_id,
+        referenceType: "order",
+        referenceId,
+        grossCents: amountCents,
+        feeBps: feeBpsSetting("marketplace_commission_bps"),
+        stamp,
+      });
     } else if (referenceType === "course") {
       const enrolment = get<{ user_id: string; course_id: string }>("SELECT e.user_id, e.course_id FROM course_enrolments e WHERE e.id = ?", referenceId);
       const course = enrolment ? get<{ price_cents: number }>("SELECT price_cents FROM courses WHERE id = ?", enrolment.course_id) : undefined;
@@ -116,7 +207,13 @@ export function fulfilVerifiedPayment(
         stamp,
       );
     } else if (referenceType === "ticket") {
-      const order = get<{ user_id: string; amount_cents: number; payment_status: string }>("SELECT user_id, amount_cents, payment_status FROM ticket_orders WHERE id = ?", referenceId);
+      const order = get<{ user_id: string; amount_cents: number; payment_status: string; organiser_id: string }>(
+        `SELECT o.user_id, o.amount_cents, o.payment_status, e.organiser_id
+         FROM ticket_orders o
+         JOIN events e ON e.id = o.event_id
+         WHERE o.id = ?`,
+        referenceId,
+      );
       if (!order) throw new AppError(404, "Ticket order not found");
       if (order.payment_status === "paid") return;
       if (order.amount_cents !== amountCents) throw new AppError(409, "Amount does not match the ticket order");
@@ -132,6 +229,14 @@ export function fulfilVerifiedPayment(
         stamp,
         stamp,
       );
+      insertPayoutObligation({
+        beneficiaryUserId: order.organiser_id,
+        referenceType: "ticket",
+        referenceId,
+        grossCents: amountCents,
+        feeBps: feeBpsSetting("ticket_service_fee_bps"),
+        stamp,
+      });
       ticketOrderId = referenceId;
     } else if (referenceType === "subscription") {
       const subscription = get<{ user_id: string; amount_cents: number; status: string; billing_interval: string | null }>(

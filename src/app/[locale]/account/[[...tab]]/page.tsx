@@ -73,7 +73,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {active === "billing" ? <Billing locale={locale} userId={user.id} /> : null}
         {active === "alerts" ? <JobAlerts locale={locale} userId={user.id} /> : null}
         {active === "events" ? <List sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
-        {active === "courses" ? <List sql="SELECT course_id as id, enrolment_status as title, enrolment_status as status FROM course_enrolments WHERE user_id = ?" userId={user.id} /> : null}
+        {active === "courses" ? <Courses locale={locale} userId={user.id} /> : null}
         {active === "rewards" ? <Rewards locale={locale} userId={user.id} /> : null}
         {active === "advertisements" ? <Advertisements locale={locale} userId={user.id} /> : null}
       </div>
@@ -420,6 +420,43 @@ function List({ sql, userId }: { sql: string; userId: string }) {
   const rows = all<Record<string, unknown>>(sql, userId);
   if (!rows.length) return <p>Nothing here yet.</p>;
   return <ul className="space-y-2">{rows.map((row) => <li key={String(row.id)} className="rounded-2xl bg-white p-3 dark:bg-white/5">{String(row.title)} · {String(row.status)}</li>)}</ul>;
+}
+
+function Courses({ locale, userId }: { locale: string; userId: string }) {
+  const rows = all<{ id: string; course_id: string; enrolment_status: string; title: string | null; price_cents: number | null }>(
+    `SELECT e.id, e.course_id, e.enrolment_status, c.title, c.price_cents
+     FROM course_enrolments e
+     LEFT JOIN courses c ON c.id = e.course_id
+     WHERE e.user_id = ?
+     ORDER BY e.created_at DESC`,
+    userId,
+  );
+  if (!rows.length) return <p>Nothing here yet.</p>;
+  return (
+    <ul className="space-y-2">
+      {rows.map((row) => (
+        <li key={row.id} className="space-y-2 rounded-2xl bg-white p-3 dark:bg-white/5">
+          <p>
+            {row.title || row.course_id} · {row.enrolment_status}
+            {row.price_cents != null && row.price_cents > 0 ? (
+              <>
+                {" "}
+                · <Money cents={row.price_cents} />
+              </>
+            ) : null}
+          </p>
+          {row.enrolment_status === "pending_payment" ? (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">
+                Enrolment stays pending until the payment provider confirms the charge. This page cannot mark it paid.
+              </p>
+              <PaystackPayForm locale={locale} referenceType="course" referenceId={row.id} returnPath="/account/courses" />
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function SecurityTab({

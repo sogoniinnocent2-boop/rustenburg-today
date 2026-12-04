@@ -415,14 +415,17 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
       <div className="space-y-4">
         <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered.</p>
         {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
-        {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} />}
+        {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} createHref="/property/new" createLabel="List a property" />}
       </div>
     );
   }
   const key = moduleKeyForSection(section);
   if (!key) return <Empty locale={locale} />;
   const rows = listRecords(key);
-  if (!rows.length) return <Empty locale={locale} />;
+  if (!rows.length) {
+    const createSections = new Set(["tourism", "health", "property"]);
+    return createSections.has(section) ? <Empty locale={locale} createHref={`/${section}/new`} /> : <Empty locale={locale} />;
+  }
   return grid(locale, rows, (item) => ({ href: `/${section}/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || item.biography || ""), meta: section === "notices" ? (item.expires_at ? `Valid until ${String(item.expires_at).slice(0, 16)}` : "No expiry recorded") : item.price_cents ? formatRand(item.price_cents) : undefined }));
 }
 

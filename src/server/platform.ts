@@ -583,6 +583,16 @@ export function releaseExpiredTicketHolds(now = Date.now()): number {
   return rows.length;
 }
 
+/** Suggested free-form ticket category labels — no schema enum; organiser may use any name. */
+export const SUGGESTED_TICKET_CATEGORIES = ["General", "VIP", "Early bird"] as const;
+
+/** Soft length check for free-form ticket_type names. Does not restrict to the suggested set. */
+export function validateTicketCategoryName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length < 2 || trimmed.length > 40) throw new AppError(400, "Name the ticket type");
+  return trimmed;
+}
+
 export function addTicketType(
   user: SessionUser,
   eventId: string,
@@ -594,8 +604,7 @@ export function addTicketType(
   const event = get<{ organiser_id: string }>("SELECT organiser_id FROM events WHERE id = ? AND deleted_at IS NULL", eventId);
   if (!event) throw new AppError(404, "Event not found");
   if (event.organiser_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the organiser can add ticket types");
-  const name = input.name.trim();
-  if (name.length < 2 || name.length > 40) throw new AppError(400, "Name the ticket type");
+  const name = validateTicketCategoryName(input.name);
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100_000_000) throw new AppError(400, "Enter a price in cents");
   if (!Number.isInteger(input.capacity) || input.capacity < 0 || input.capacity > 100000) throw new AppError(400, "Enter a capacity");
   const salesStart = normalizeTicketSalesInstant(input.salesStart);
