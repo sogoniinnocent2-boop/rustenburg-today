@@ -4,6 +4,7 @@ import { Notice, PageIntro } from "@/components/chrome";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SectionHeading } from "@/components/ui/SectionHeading";
 import { StatusPill } from "@/components/ui/StatusPill";
+import { DestinationChips } from "@/components/ui/DestinationChips";
 import { SearchBox } from "@/components/search-box";
 import { liveCampaigns } from "@/server/commerce";
 import { searchLibraryAction } from "@/server/actions";
@@ -28,22 +29,40 @@ export default async function SearchPage({ params, searchParams }: { params: Pro
     ["event", "Events"],
     ["job", "Jobs"],
   ] as const;
+  const hubLinks = [
+    { href: "/news", label: "News" },
+    { href: "/business", label: "Business directory" },
+    { href: "/marketplace", label: "Marketplace" },
+    { href: "/property", label: "Property" },
+    { href: "/events", label: "Events" },
+    { href: "/jobs", label: "Jobs" },
+    { href: "/submit", label: "Submission centre" },
+  ];
   return (
     <div className="surface-news space-y-4 p-3 md:p-5">
       <PageIntro locale={locale} title={t(locale, "search")} summary={t(locale, "disclaimer.ask")} />
       <Notice error={query.error} notice={query.notice} />
       <SearchBox locale={locale} initial={q} />
-      <div className="flex flex-wrap gap-2" aria-label="Search filters">
+      <nav className="section-toolbar flex flex-wrap gap-2" aria-label="Search filters">
         {filters.map(([type, label]) => {
-          const href = localePath(locale, type ? `/search?q=${encodeURIComponent(q)}&type=${type}` : `/search?q=${encodeURIComponent(q)}`);
+          const params = new URLSearchParams();
+          if (q) params.set("q", q);
+          if (type) params.set("type", type);
+          const qs = params.toString();
+          const href = localePath(locale, qs ? `/search?${qs}` : "/search");
           const active = (query.type || "") === type;
           return (
-            <Link key={label} href={href} className={active ? "pointer-events-none" : undefined} aria-current={active ? "page" : undefined}>
-              <StatusPill tone={active ? "brand" : "neutral"}>{label}</StatusPill>
+            <Link
+              key={label}
+              href={href}
+              className={`section-filter-chip ${active ? "is-active" : ""}`}
+              aria-current={active ? "page" : undefined}
+            >
+              {label}
             </Link>
           );
         })}
-      </div>
+      </nav>
       {user && q ? (
         <form action={searchLibraryAction} className="flex flex-wrap gap-2">
           <input type="hidden" name="locale" value={locale} />
@@ -72,24 +91,45 @@ export default async function SearchPage({ params, searchParams }: { params: Pro
         </section>
       ) : null}
       {!q ? (
-        <EmptyState locale={locale} title="Search Rustenburg Today" hint="Find news, businesses, marketplace products, property, events and jobs. Results only include published records." />
+        <EmptyState locale={locale} title="Search Rustenburg Today" hint="Find news, businesses, marketplace products, property, events and jobs. Results only include published records.">
+          <DestinationChips locale={locale} links={hubLinks} />
+        </EmptyState>
       ) : null}
       {q ? (
         <SectionHeading
-          title={found.total ? `${found.total} result${found.total === 1 ? "" : "s"}` : "No matches"}
+          title={found.total ? `${found.total} result${found.total === 1 ? "" : "s"} for “${q}”` : `No matches for “${q}”`}
           as="h2"
-          summary={found.total ? undefined : t(locale, "ask.empty")}
+          summary={
+            found.total
+              ? query.type
+                ? `Filtered to ${filters.find(([type]) => type === query.type)?.[1] || query.type}.`
+                : "Showing all published types."
+              : "Try another spelling, clear the type filter, or browse a section below."
+          }
         />
       ) : null}
-      <ul className="space-y-3">
-        {found.items.map((item) => (
-          <li key={`${item.entityType}-${item.entityId}-${item.language}`} className="glass-card lift p-4">
-            <p className="text-xs uppercase text-emerald">{item.entityType === "wire" ? "News" : item.entityType} · {item.language}</p>
-            <Link className="font-serif text-2xl" href={localePath(locale, searchPath(item))}>{item.title}</Link>
-            <p className="text-sm text-muted">{item.body}</p>
-          </li>
-        ))}
-      </ul>
+      {q && !found.total ? (
+        <EmptyState
+          locale={locale}
+          title="Nothing published matched"
+          hint="Saved searches and filters never invent demo listings."
+          createHref="/submit"
+          createLabel={t(locale, "nav.submissionCentre")}
+        >
+          <DestinationChips locale={locale} links={hubLinks} />
+        </EmptyState>
+      ) : null}
+      {found.items.length ? (
+        <ul className="space-y-3">
+          {found.items.map((item) => (
+            <li key={`${item.entityType}-${item.entityId}-${item.language}`} className="glass-card lift p-4">
+              <p className="text-xs uppercase text-emerald">{item.entityType === "wire" ? "News" : item.entityType} · {item.language}</p>
+              <Link className="font-serif text-2xl" href={localePath(locale, searchPath(item))}>{item.title}</Link>
+              <p className="text-sm text-muted">{item.body}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

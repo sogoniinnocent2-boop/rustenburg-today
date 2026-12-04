@@ -14,7 +14,7 @@ import { Still } from "@/components/still";
 import { ShareLink } from "@/components/share";
 import { getPost } from "@/server/community";
 import { getPodcast, getVideo } from "@/server/media";
-import { getBusiness, getProduct, openClaimForBusiness } from "@/server/commerce";
+import { getBusiness, getProduct, listPublishedDealsForBusiness, openClaimForBusiness } from "@/server/commerce";
 import { getCourse, getCreatorPost, getRecord, listEvents, listFixtures, listMenu, listPlayers, moduleKeyForSection, publicQuiz } from "@/server/city";
 import { get, all } from "@/server/db";
 import { storyIsFollowed } from "@/server/alerts";
@@ -251,32 +251,147 @@ export default async function DetailPage({
     const longitude = Number(business.longitude);
     const mapped = Number.isFinite(latitude) && Number.isFinite(longitude) && (latitude !== 0 || longitude !== 0);
     const verified = business.verification_status === "verified";
+    const hours = (business.hours as Array<{ weekday: number; opening_time: string; closing_time: string }>) || [];
+    const images = (business.images as Array<{ image_url: string }>) || [];
+    const reviews = (business.reviews as Array<{ rating: number; body: string; display_name: string; created_at: string }>) || [];
+    const deals = listPublishedDealsForBusiness(String(business.id));
+    const phone = String(business.phone || "").trim();
+    const email = String(business.email || "").trim();
+    const websiteRaw = String(business.website || "").trim();
+    const website = websiteRaw && !/^https?:\/\//i.test(websiteRaw) ? `https://${websiteRaw}` : websiteRaw;
+    const address = String(business.address || "").trim();
+    const placeName = business.place_name ? String(business.place_name) : "";
+    const ratingCount = Number(business.rating_count || 0);
+    const ratingAvg = Number(business.rating_avg || 0);
+    const back = localePath(locale, `/business/${slug}`);
     return (
-      <div className="space-y-4">
+      <div className="space-y-6">
         <PageIntro locale={locale} title={String(business.name)} summary={String(business.description)} />
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone={verified ? "accent" : "warn"}>{verified ? "Verified" : t(locale, "unverified")}</StatusPill>
           <StatusPill tone="champagne">Directory listing</StatusPill>
+          {ratingCount > 0 ? <StatusPill tone="brand">{ratingAvg.toFixed(1)} · {ratingCount} review{ratingCount === 1 ? "" : "s"}</StatusPill> : null}
         </div>
-        <p className="text-sm">{hoursLabel(business.hours as Array<{ weekday: number; opening_time: string; closing_time: string }>)}</p>
-        {business.place_name ? <p className="text-sm">{String(business.place_name)}</p> : null}
-        <p>{String(business.phone || "")}</p>
-        {mapped ? (
-          <p>
-            <a className="font-semibold text-[#1d4e89]" href={`https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`}>
+        <div className="flex flex-wrap gap-2">
+          {phone ? (
+            <a className={button} href={`tel:${phone.replace(/\s/g, "")}`}>
+              Call {phone}
+            </a>
+          ) : null}
+          {website ? (
+            <a className={button} href={website} rel="noopener noreferrer" target="_blank">
+              Website
+            </a>
+          ) : null}
+          {mapped ? (
+            <a
+              className={button}
+              href={`https://www.openstreetmap.org/directions?to=${latitude}%2C${longitude}`}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
               Directions
             </a>
-          </p>
+          ) : null}
+          <ShareLink className={button} title={String(business.name)} url={back} />
+          {user ? (
+            <form action={bookmarkAction} className="inline">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="type" value="business" />
+              <input type="hidden" name="id" value={String(business.id)} />
+              <input type="hidden" name="return" value={back} />
+              <button className={button}>{t(locale, "bookmark")}</button>
+            </form>
+          ) : null}
+        </div>
+        {images.length ? (
+          <section className="space-y-3" aria-label="Gallery">
+            <SectionHeading title="Gallery" as="h2" summary="Photos supplied by the listing owner or verifier." />
+            <div className="catalogue-grid">
+              {images.map((image, index) => (
+                <Still key={`${image.image_url}-${index}`} src={image.image_url} alt={`${String(business.name)} photo ${index + 1}`} />
+              ))}
+            </div>
+          </section>
         ) : null}
-        {user ? (
-          <form action={bookmarkAction}>
-            <HiddenLocale locale={locale} />
-            <input type="hidden" name="type" value="business" />
-            <input type="hidden" name="id" value={String(business.id)} />
-            <input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} />
-            <button className={button}>{t(locale, "bookmark")}</button>
-          </form>
-        ) : null}
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(16rem,22rem)] lg:items-start">
+          <section className="glass-card space-y-3 p-5">
+            <SectionHeading title="About" as="h2" summary="Published directory profile — not a news story or sponsored placement." />
+            <Prose text={String(business.description)} />
+            {reviews.length ? (
+              <div className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+                <p className="text-sm font-semibold">Recent reviews</p>
+                <ul className="space-y-2">
+                  {reviews.slice(0, 3).map((review) => (
+                    <li key={`${review.display_name}-${review.created_at}`} className="rounded-2xl bg-white/50 px-3 py-2 text-sm dark:bg-white/5">
+                      <p className="font-semibold">{review.rating}/5 · {review.display_name}</p>
+                      <p className="mt-1 whitespace-pre-wrap text-muted">{review.body}</p>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </section>
+          <aside className="space-y-4">
+            <section className="glass-card space-y-2 p-5">
+              <SectionHeading title="Hours" as="h3" summary="Africa/Johannesburg. Empty rows mean the owner has not saved hours yet." />
+              <BusinessHoursPanel hours={hours} />
+            </section>
+            <section className="glass-card space-y-2 p-5">
+              <SectionHeading title="Contact" as="h3" summary="Direct details from the published listing." />
+              {placeName ? <p className="text-sm"><span className="font-semibold">Location · </span>{placeName}</p> : null}
+              {address ? <p className="text-sm whitespace-pre-wrap"><span className="font-semibold">Address · </span>{address}</p> : null}
+              {phone ? <p className="text-sm"><span className="font-semibold">{t(locale, "phone")} · </span><a className="font-semibold text-[#1d4e89]" href={`tel:${phone.replace(/\s/g, "")}`}>{phone}</a></p> : null}
+              {email ? <p className="text-sm"><span className="font-semibold">Email · </span><a className="font-semibold text-[#1d4e89]" href={`mailto:${email}`}>{email}</a></p> : null}
+              {website ? (
+                <p className="text-sm">
+                  <span className="font-semibold">Website · </span>
+                  <a className="font-semibold text-[#1d4e89] break-all" href={website} rel="noopener noreferrer" target="_blank">
+                    {websiteRaw}
+                  </a>
+                </p>
+              ) : null}
+              {!placeName && !address && !phone && !email && !website ? (
+                <p className="text-sm text-muted">No contact fields are saved on this listing yet.</p>
+              ) : null}
+            </section>
+          </aside>
+        </div>
+        <section className="space-y-3">
+          <SectionHeading
+            title="Offers"
+            as="h2"
+            summary="Published promotions linked to this business. Empty means none are live — not demo deals."
+          />
+          {deals.length ? (
+            <ul className="catalogue-grid">
+              {deals.map((deal) => (
+                <li key={String(deal.id)} className="glass-card lift p-4">
+                  <Link className="font-serif text-xl" href={localePath(locale, `/deals/${deal.id}`)}>
+                    {String(deal.title)}
+                  </Link>
+                  <p className="mt-1 text-sm text-muted">{String(deal.description)}</p>
+                  {deal.ends_at ? <p className="mt-2 text-xs uppercase tracking-wide text-emerald">Ends {String(deal.ends_at).slice(0, 10)}</p> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="glass-card space-y-2 p-5 text-sm">
+              <p className="text-muted">No published offer is linked to this business yet.</p>
+              <p>
+                Business owners can add time-limited deals after the listing is approved. Use the{" "}
+                <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/submit")}>
+                  {t(locale, "nav.submissionCentre")}
+                </Link>{" "}
+                or browse{" "}
+                <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/deals")}>
+                  {t(locale, "dept.deals")}
+                </Link>
+                .
+              </p>
+            </div>
+          )}
+        </section>
         <section className="space-y-2">
           <SectionHeading title="Enquire" as="h2" summary="Opens a real enquiry thread for the business owner. This is not a payment." />
           {user ? (
@@ -284,7 +399,7 @@ export default async function DetailPage({
               <HiddenLocale locale={locale} />
               <input type="hidden" name="kind" value="business" />
               <input type="hidden" name="id" value={String(business.id)} />
-              <input type="hidden" name="return" value={localePath(locale, `/business/${slug}`)} />
+              <input type="hidden" name="return" value={back} />
               <textarea name="message" required className={control} placeholder="What would you like to ask?" />
               <button className={button}>{t(locale, "send")}</button>
             </form>
@@ -633,6 +748,29 @@ function Related({ locale, category, articleId, newsId }: { locale: string; cate
       <h2 className="font-serif text-2xl">Related</h2>
       <ul className="mt-2 space-y-2">{items.map((item) => <li key={item.href} className="text-sm"><Link className="font-semibold" href={localePath(locale, item.href)}>{item.title}</Link> · {item.source}</li>)}</ul>
     </section>
+  );
+}
+
+function BusinessHoursPanel({ hours }: { hours: Array<{ weekday: number; opening_time: string; closing_time: string }> }) {
+  const names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const state = openNow(hours);
+  if (!hours.length) {
+    return <p className="text-sm text-muted">Opening hours have not been recorded yet.</p>;
+  }
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-semibold text-emerald">
+        {state === "unknown" ? "Hours on file" : state === "open" ? "Open now" : "Closed now"} · Africa/Johannesburg
+      </p>
+      <ul className="space-y-1 text-sm">
+        {hours.map((row) => (
+          <li key={row.weekday} className="flex justify-between gap-3 border-b border-black/5 py-1 last:border-0 dark:border-white/10">
+            <span>{names[row.weekday] || `Day ${row.weekday}`}</span>
+            <span className="font-medium tabular-nums">{row.opening_time}–{row.closing_time}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

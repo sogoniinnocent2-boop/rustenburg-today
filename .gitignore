@@ -15,6 +15,8 @@ undefined
 *.log
 coverage
 tsconfig.tsbuildinfo
+restore-*.db
+*.db-journal
 .DS_Store
 .firebase
 .next-firebase

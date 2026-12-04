@@ -51,6 +51,9 @@ const CATALOGUE_SECTIONS = new Set([
   "tickets",
 ]);
 
+/** Module catalogues that share the submission-centre chip without commerce surface styling. */
+const SUBMISSION_CENTRE_SECTIONS = new Set(["services", "deals"]);
+
 export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string; kind?: string }> }) {
   const { locale, section } = await params;
   const query = await searchParams;
@@ -76,7 +79,7 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       {query.notice === "draft" ? <p className="mb-4 text-sm">Saved as a draft. It is not on the public feed.</p> : null}
       <div className="section-toolbar mb-2 flex flex-wrap items-center gap-3 text-sm">
         <Link className="rounded-full bg-emerald px-4 py-2 font-semibold text-white" href={localePath(locale, `/${section}/new`)}>{t(locale, "create")}</Link>
-        {CATALOGUE_SECTIONS.has(section) ? (
+        {CATALOGUE_SECTIONS.has(section) || SUBMISSION_CENTRE_SECTIONS.has(section) ? (
           <Link className="section-filter-chip" href={localePath(locale, "/submit")}>{t(locale, "nav.submissionCentre")}</Link>
         ) : null}
         {section === "news" ? newsNavCategories().map((category) => <Link key={category.slug} className="section-filter-chip" href={localePath(locale, `/news/${category.slug}`)}>{category.name}</Link>) : null}
@@ -461,6 +464,33 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
     const verifiedCount = rows.filter((row) => row.verification_status === "verified").length;
     return (
       <div className="space-y-4">
+        <section className="glass-card space-y-3 p-5">
+          <SectionHeading
+            title="Grow on Rustenburg Today"
+            as="h2"
+            summary="Listings, advertising and plans stay honest: nothing is marked paid or verified until real review and provider confirmation."
+          />
+          <p className="text-sm text-muted">
+            Register or claim a business, submit promotions for review, book advertising when products are live, and manage published listings from your account.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Link className="section-filter-chip" href={localePath(locale, "/submit")}>
+              {t(locale, "nav.submissionCentre")}
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/advertising")}>
+              {t(locale, "dept.advertising")}
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/plans?audience=business")}>
+              Business plans
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, userId ? "/account/listings" : "/auth/sign-in?next=/account/listings")}>
+              {userId ? "Account → Listings" : "Sign in to manage listings"}
+            </Link>
+            <Link className="section-filter-chip" href={localePath(locale, "/business/new")}>
+              Register a business
+            </Link>
+          </div>
+        </section>
         <SectionHeading
           title="Business directory"
           as="h2"
@@ -657,6 +687,46 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
               createHref="/property/new"
               createLabel="List a property"
             />
+          )}
+      </div>
+    );
+  }
+  if (section === "services") {
+    const rows = listRecords("service");
+    return (
+      <div className="space-y-4">
+        <SectionHeading
+          title="Local services"
+          as="h2"
+          summary="Published service providers only. Quotes open a message thread — not a card payment."
+        />
+        <p className="text-sm text-muted">
+          Cleaners, trades, tutors and other providers appear here after review. Use Create or the submission centre to suggest a listing.
+        </p>
+        {rows.length
+          ? grid(locale, rows, (item) => ({
+              href: `/services/${item.id}`,
+              title: String(item.name || item.title),
+              excerpt: String(item.description || ""),
+              meta: item.service_type ? String(item.service_type) : undefined,
+            }))
+          : (
+            <EmptyState
+              locale={locale}
+              title="No published service providers yet"
+              hint="The board stays empty until a real provider is reviewed and published."
+              createHref="/services/new"
+              createLabel="List a service"
+            >
+              <p className="mt-4 flex flex-wrap justify-center gap-2">
+                <Link className="section-filter-chip" href={localePath(locale, "/submit")}>
+                  {t(locale, "nav.submissionCentre")}
+                </Link>
+                <Link className="section-filter-chip" href={localePath(locale, "/business")}>
+                  Business directory
+                </Link>
+              </p>
+            </EmptyState>
           )}
       </div>
     );

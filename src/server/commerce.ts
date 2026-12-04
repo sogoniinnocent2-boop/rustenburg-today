@@ -286,11 +286,25 @@ export function getBusiness(slug: string): Record<string, unknown> | null {
   return {
     ...business,
     hours: all("SELECT weekday, opening_time, closing_time FROM business_hours WHERE business_id = ? ORDER BY weekday", business.id),
+    images: all("SELECT image_url, position FROM business_images WHERE business_id = ? ORDER BY position", business.id),
     reviews: all("SELECT r.rating, r.body, r.created_at, p.display_name FROM business_reviews r JOIN profiles p ON p.user_id = r.user_id WHERE r.business_id = ? AND r.status = 'published' ORDER BY r.created_at DESC", business.id),
     latitude: place?.latitude ?? null,
     longitude: place?.longitude ?? null,
     place_name: place?.name ?? null,
   };
+}
+
+export function listPublishedDealsForBusiness(businessId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  const now = new Date().toISOString();
+  return all(
+    `SELECT id, title, description, ends_at FROM deals
+     WHERE business_id = ? AND status = 'published' AND deleted_at IS NULL
+     AND (ends_at IS NULL OR ends_at >= ?)
+     ORDER BY featured DESC, ends_at LIMIT 12`,
+    businessId,
+    now,
+  );
 }
 
 export function createCampaign(user: SessionUser, input: { productPlacement: string; businessId?: string; title: string; destinationUrl?: string; start: string; end: string; budgetRands: string; altText: string; mediaUrl: string; kind?: string; targetCategory?: string; targetLocationId?: string; frequencyHours?: number }): string {
