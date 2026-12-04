@@ -6,7 +6,7 @@ import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { hasPermission, requirePermission } from "./permissions";
 import { effectivePaymentMode } from "./payments";
-import { audit, rateLimit, setting } from "./store";
+import { audit, rateLimit } from "./store";
 
 export const QUOTE_CATEGORIES = ["plumbing", "photography", "building", "moving", "mechanic", "catering"] as const;
 

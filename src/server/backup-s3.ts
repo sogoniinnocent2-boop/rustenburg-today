@@ -86,7 +86,7 @@ export async function putObjectS3(config: S3BackupConfig, key: string, body: Buf
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amz,
     },
-    body,
+    body: new Uint8Array(body),
   });
   if (!response.ok) {
     const text = await response.text().catch(() => "");
