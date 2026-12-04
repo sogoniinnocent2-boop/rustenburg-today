@@ -1031,7 +1031,21 @@ export async function backupAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user?.roles.includes("administrator")) redirect(`/${locale}/auth/sign-in`);
   try {
-    createBackup();
+    const saved = createBackup();
+    // Optional S3/R2 mirror after a verified directory offsite copy — never invents success.
+    try {
+      const { readS3BackupConfig, uploadBackupArtifactsToS3 } = await import("./backup-s3");
+      if (readS3BackupConfig()) {
+        const stamp = path.basename(saved.localDb, ".db");
+        const localUploads = path.join(path.dirname(saved.localDb), `${stamp}-uploads`);
+        const localManifest = path.join(path.dirname(saved.localDb), `${stamp}-manifest.json`);
+        await uploadBackupArtifactsToS3(saved.localDb, localUploads, localManifest);
+      }
+    } catch (s3Error) {
+      // Directory offsite already succeeded; surface S3 as a soft failure notice.
+      const reason = s3Error instanceof Error ? s3Error.message : "S3 upload failed";
+      redirect(`/${locale}/admin?notice=backup&error=${encodeURIComponent(`Offsite directory backup saved, but S3 mirror failed: ${reason.slice(0, 180)}`)}`);
+    }
     redirect(`/${locale}/admin?notice=backup`);
   } catch (error) {
     fail(locale, "/admin", error);

@@ -10,6 +10,7 @@ import { backupAction, moderateAction, reviewNewsAction } from "@/server/actions
 import { CityAdmin, adminDeskLinks, adminTabs } from "@/components/city-admin";
 import { modules } from "@/server/city";
 import { coverageBySection } from "@/server/departments";
+import { backupPlatformStatus } from "@/server/backup";
 import { paymentProviderStatus } from "@/server/payments";
 
 export const metadata = { robots: { index: false, follow: false } };
@@ -55,12 +56,22 @@ export default async function AdminPage({
     pendingArticles: count("SELECT COUNT(*) as count FROM articles WHERE status = 'in_review'"),
     posts: count("SELECT COUNT(*) as count FROM community_posts WHERE status = 'published'"),
     reports: count("SELECT COUNT(*) as count FROM content_reports WHERE status = 'open'"),
+    businesses: count("SELECT COUNT(*) as count FROM businesses WHERE status = 'published' AND deleted_at IS NULL"),
+    properties: count("SELECT COUNT(*) as count FROM properties WHERE status = 'published' AND deleted_at IS NULL"),
     listings: count("SELECT COUNT(*) as count FROM products WHERE listing_status = 'published'"),
     jobs: count("SELECT COUNT(*) as count FROM jobs WHERE status = 'published'"),
     events: count("SELECT COUNT(*) as count FROM events WHERE status = 'published'"),
     unpaidOrders: count("SELECT COUNT(*) as count FROM marketplace_orders WHERE payment_status = 'unpaid'"),
+    paidMarketplace: count("SELECT COUNT(*) as count FROM marketplace_orders WHERE payment_status = 'paid'"),
     ticketOrders: count("SELECT COUNT(*) as count FROM ticket_orders WHERE payment_status = 'paid'"),
+    pageViews: count("SELECT COUNT(*) as count FROM analytics_events WHERE event_name IN ('page_view','pageview')"),
   };
+  const verifiedRevenueCents = Number(
+    get<{ sum: number }>(
+      "SELECT COALESCE(SUM(amount_cents),0) as sum FROM payments WHERE status = 'verified'",
+    )?.sum ?? 0,
+  );
+  const backup = backupPlatformStatus();
   const deskCoverage = coverageBySection();
   const desksUnassigned = deskCoverage.filter((row) => row.editors === 0).length;
   const recentOrders = all<{ id: string; payment_status: string; order_status: string; total_cents: number }>(
@@ -115,6 +126,29 @@ export default async function AdminPage({
               </StatusPill>
             </div>
             <p className="text-sm text-muted">{paystack.reason}</p>
+            <p className="text-sm">
+              Verified successful payment sum (not pending): <Money cents={verifiedRevenueCents} />
+            </p>
+          </section>
+
+          <section className="glass-card space-y-2 p-4">
+            <SectionHeading
+              title="Backup status"
+              as="h3"
+              summary="A local copy alone is not off-site. Directory offsite and optional S3/R2 mirror never expose credentials here."
+            />
+            <div className="flex flex-wrap gap-2">
+              <StatusPill tone={backup.latest.ok ? "accent" : "warn"}>{backup.latest.ok ? "Latest backup healthy" : "Backup attention needed"}</StatusPill>
+              <StatusPill tone={backup.offsiteDirConfigured ? "brand" : "warn"}>
+                {backup.offsiteDirConfigured ? "BACKUP_OFFSITE_DIR set" : "BACKUP_OFFSITE_DIR missing"}
+              </StatusPill>
+              <StatusPill tone={backup.s3Configured ? "accent" : "neutral"}>
+                {backup.s3Configured ? "BACKUP_S3_* configured" : "BACKUP_S3_* optional / unset"}
+              </StatusPill>
+              {backup.overdue ? <StatusPill tone="warn">Overdue or failed</StatusPill> : null}
+            </div>
+            <p className="text-sm text-muted">{backup.latest.reason}{typeof backup.latest.ageHours === "number" ? ` · age ${backup.latest.ageHours.toFixed(1)}h` : ""}{backup.latest.bytes ? ` · ${backup.latest.bytes} bytes` : ""}</p>
+            {backup.lastFailureReason ? <p className="text-sm text-muted">Last failure: {backup.lastFailureReason}</p> : null}
           </section>
 
           <section className="glass-card space-y-3 p-4">

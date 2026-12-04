@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
-import { backupAlertPath, createBackup, latestBackupStatus } from "../src/server/backup";
+import { backupAlertPath, backupPlatformStatus, createBackup, latestBackupStatus, restoreBackupIsolated } from "../src/server/backup";
 import { useTestDatabase } from "../src/server/init";
 import { requestAi } from "../src/server/ai";
 import { get } from "../src/server/db";
@@ -42,6 +42,16 @@ test("a verified off-site copy is the only successful backup", () => {
   assert.equal(local.length, 7);
   assert.equal(remote.length, 9);
   assert.equal(latestBackupStatus().ok, true);
+  const platform = backupPlatformStatus();
+  assert.equal(platform.offsiteDirConfigured, true);
+  assert.equal(platform.s3Configured, false);
+  assert.equal(platform.latest.ok, true);
+  const isolate = fs.mkdtempSync(path.join(os.tmpdir(), "rt-restore-isolate-"));
+  const restored = restoreBackupIsolated(saved.offsiteDb, isolate);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.integrity, "ok");
+  assert.ok(restored.users >= 0);
+  assert.throws(() => restoreBackupIsolated(saved.offsiteDb, dir), /outside the live data directory/);
 });
 
 test("the assistant stays off and does not store the request text", () => {
