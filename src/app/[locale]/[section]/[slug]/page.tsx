@@ -252,9 +252,10 @@ export default async function DetailPage({
   if (section === "marketplace") {
     const product = getProduct(slug);
     if (!product) notFound();
+    const reviews = (product.reviews as Array<{ id?: string; rating: number; body: string; created_at: string; display_name: string }>) || [];
     return (
       <div>
-        <Notice error={query.error} notice={query.notice} />
+        <Notice error={query.error} notice={query.notice === "reviewed" ? "Review saved." : query.notice} />
         <PageIntro locale={locale} title={String(product.title)} summary={String(product.description)} disclaimer={t(locale, "disclaimer.payments")} />
         <p className="font-serif text-3xl"><Money cents={Number(product.price_cents)} /></p>
         <div className="mt-4 grid gap-3">{(product.images as Array<{ image_url: string }>).map((image) => <Still key={image.image_url} src={image.image_url} alt={String(product.title)} />)}</div>
@@ -271,6 +272,36 @@ export default async function DetailPage({
           </form>
         ) : null}
         {user ? <form action={enquiryAction} className="mt-4 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="product" /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="return" value={localePath(locale, `/marketplace/${slug}`)} /><textarea name="message" className={control} required placeholder={t(locale, "description")} /><button className={button}>{t(locale, "send")}</button></form> : null}
+        <section className="mt-6 space-y-3">
+          <h2 className="font-serif text-2xl">Reviews</h2>
+          {reviews.length ? (
+            <ul className="space-y-2">
+              {reviews.map((review) => (
+                <li key={String(review.id || `${review.display_name}-${review.created_at}`)} className="rounded-2xl bg-white/60 px-4 py-3 text-sm">
+                  <p className="font-semibold">{review.rating}/5 · {review.display_name}</p>
+                  <p className="mt-1 whitespace-pre-wrap">{review.body}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No reviews yet. Buyers can leave one after a paid order.</p>
+          )}
+          {user ? (
+            <form action={orderAction} className="max-w-xl space-y-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="intent" value="review" />
+              <input type="hidden" name="id" value={String(product.id)} />
+              <input type="hidden" name="slug" value={slug} />
+              <Field label="Rating 1–5">
+                <input className={control} name="rating" type="number" min={1} max={5} required defaultValue={5} />
+              </Field>
+              <Field label="Review">
+                <textarea className={control} name="body" required rows={3} placeholder="How was this purchase?" />
+              </Field>
+              <button className={button}>Submit review</button>
+            </form>
+          ) : null}
+        </section>
       </div>
     );
   }
@@ -310,7 +341,7 @@ export default async function DetailPage({
     const event = listEvents().find((item) => item.slug === slug || item.id === slug);
     if (!event) notFound();
     const types = all<{ id: string; ticket_type: string; price_cents: number; capacity: number; reserved_count: number }>("SELECT id, ticket_type, price_cents, capacity, reserved_count FROM event_tickets WHERE event_id = ?", event.id);
-    return <div><Notice error={query.error} /><PageIntro locale={locale} title={String(event.title)} summary={String(event.description)} /><p><When locale={locale} value={String(event.start_at)} /> · {String(event.venue || "")}</p>{types.length ? <ul className="mt-4 space-y-2">{types.map((ticket) => <li key={ticket.id} className="text-sm">{ticket.ticket_type} · <Money cents={ticket.price_cents} />{ticket.capacity ? ` · ${Math.max(ticket.capacity - ticket.reserved_count, 0)} listed as available` : ""}</li>)}</ul> : <p className="mt-3 text-sm">No ticket type is listed. Registering interest is not a ticket.</p>}{user && types.length ? <form action={ticketOrderAction} className="mt-4 flex flex-wrap gap-2"><HiddenLocale locale={locale} /><select name="ticket" className={control}>{types.map((ticket) => <option key={ticket.id} value={ticket.id}>{ticket.ticket_type}</option>)}</select><input name="quantity" type="number" min={1} max={8} defaultValue={1} className="w-20 rounded-full border px-3 py-2" /><button className={button}>Reserve unpaid</button></form> : null}<div className="mt-4 flex flex-wrap gap-3">{user ? <form action={attendAction}><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="slug" value={slug} /><button className={button}>{t(locale, "register.event")}</button></form> : null}{user ? <form action={bookmarkAction}><HiddenLocale locale={locale} /><input type="hidden" name="type" value="event" /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="return" value={localePath(locale, `/events/${slug}`)} /><button className={button}>{t(locale, "bookmark")}</button></form> : null}</div></div>;
+    return <div><Notice error={query.error} /><PageIntro locale={locale} title={String(event.title)} summary={String(event.description)} /><p><When locale={locale} value={String(event.start_at)} /> · {String(event.venue || "")}</p>{types.length ? <ul className="mt-4 space-y-2">{types.map((ticket) => <li key={ticket.id} className="text-sm">{ticket.ticket_type} · <Money cents={ticket.price_cents} />{ticket.capacity ? ` · ${Math.max(ticket.capacity - ticket.reserved_count, 0)} listed as available` : ""}</li>)}</ul> : <p className="mt-3 text-sm">No ticket type is listed. Registering interest is not a ticket.</p>}{user && types.length ? <form action={ticketOrderAction} className="mt-4 flex flex-wrap gap-2"><HiddenLocale locale={locale} /><select name="ticket" className={control}>{types.map((ticket) => <option key={ticket.id} value={ticket.id}>{ticket.ticket_type}</option>)}</select><input name="quantity" type="number" min={1} max={8} defaultValue={1} title="Group bookings are limited to 8 tickets" aria-label="Quantity, max group size 8" className="w-20 rounded-full border px-3 py-2" /><input name="group_name" placeholder="Group name (optional)" className="w-44 rounded-full border px-3 py-2" /><button className={button}>Reserve unpaid</button></form> : null}<div className="mt-4 flex flex-wrap gap-3">{user ? <form action={attendAction}><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="slug" value={slug} /><button className={button}>{t(locale, "register.event")}</button></form> : null}{user ? <form action={bookmarkAction}><HiddenLocale locale={locale} /><input type="hidden" name="type" value="event" /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="return" value={localePath(locale, `/events/${slug}`)} /><button className={button}>{t(locale, "bookmark")}</button></form> : null}</div></div>;
   }
   if (section === "creators") {
     const post = getCreatorPost(slug);

@@ -371,7 +371,72 @@ export function getProduct(slug: string): Record<string, unknown> | null {
   ensureReady();
   const product = get<Record<string, unknown>>("SELECT * FROM products WHERE (slug = ? OR id = ?) AND listing_status = 'published' AND deleted_at IS NULL", slug, slug);
   if (!product) return null;
-  return { ...product, images: all("SELECT image_url FROM product_images WHERE product_id = ? ORDER BY position", product.id) };
+  return {
+    ...product,
+    images: all("SELECT image_url FROM product_images WHERE product_id = ? ORDER BY position", product.id),
+    reviews: listProductReviews(String(product.id)),
+  };
+}
+
+export function listProductReviews(productId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT r.id, r.rating, r.body, r.created_at, p.display_name
+     FROM product_reviews r
+     JOIN profiles p ON p.user_id = r.user_id
+     WHERE r.product_id = ? AND r.status = 'published'
+     ORDER BY r.created_at DESC`,
+    productId,
+  );
+}
+
+/** Buyer reviews only after a paid marketplace order for the product. Uses existing product_reviews. */
+export function createProductReview(user: SessionUser, productId: string, rating: number, body: string): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new AppError(400, "Rate from 1 to 5");
+  const product = get<{ id: string; seller_id: string; listing_status: string }>(
+    "SELECT id, seller_id, listing_status FROM products WHERE id = ? AND deleted_at IS NULL",
+    productId,
+  );
+  if (!product || product.listing_status !== "published") throw new AppError(404, "Listing not found");
+  if (product.seller_id === user.id) throw new AppError(400, "You cannot review your own listing");
+  const paid = get(
+    `SELECT o.id FROM marketplace_orders o
+     JOIN marketplace_order_items i ON i.order_id = o.id
+     WHERE o.buyer_id = ? AND i.product_id = ? AND o.payment_status = 'paid'
+     LIMIT 1`,
+    user.id,
+    productId,
+  );
+  if (!paid) throw new AppError(403, "You can review a product only after a paid order");
+  const clean = body.trim().slice(0, 2000);
+  if (clean.length < 4) throw new AppError(400, "Write a short review");
+  const existing = get<{ id: string }>("SELECT id FROM product_reviews WHERE product_id = ? AND user_id = ?", productId, user.id);
+  if (existing) {
+    run(
+      "UPDATE product_reviews SET rating = ?, body = ?, status = 'published' WHERE id = ?",
+      rating,
+      clean,
+      existing.id,
+    );
+    audit(user.id, "product.review.update", "product_review", existing.id);
+    return existing.id;
+  }
+  const id = newId();
+  run(
+    `INSERT INTO product_reviews (id, product_id, user_id, rating, body, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'published', ?)`,
+    id,
+    productId,
+    user.id,
+    rating,
+    clean,
+    new Date().toISOString(),
+  );
+  audit(user.id, "product.review", "product_review", id);
+  return id;
 }
 
 export function saveFavourite(user: SessionUser, productId: string, listType: "favourite" | "wishlist"): void {

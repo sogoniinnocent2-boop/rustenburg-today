@@ -111,6 +111,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyPromoAndSubscriptionInterval(db);
   applyJobAlerts(db);
   applyPropertyFeatured(db);
+  applyHomeworkAndGroupBooking(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -373,6 +374,42 @@ function applyPropertyFeatured(db: DatabaseSync): void {
   addColumn(db, "properties", "featured", "INTEGER NOT NULL DEFAULT 0");
   db.exec("CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties(featured, status, updated_at)");
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0027_property_featured", new Date().toISOString());
+}
+
+/** School homework tables and optional ticket group name. Additive only. */
+function applyHomeworkAndGroupBooking(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0028_homework_group_booking")) return;
+
+  addColumn(db, "ticket_orders", "group_name", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS school_homework (
+      id TEXT PRIMARY KEY,
+      school_id TEXT NOT NULL REFERENCES schools(id),
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      due_at TEXT,
+      body TEXT NOT NULL,
+      created_by TEXT NOT NULL REFERENCES users(id),
+      status TEXT NOT NULL DEFAULT 'draft',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_school_homework_school ON school_homework(school_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS school_homework_submissions (
+      id TEXT PRIMARY KEY,
+      homework_id TEXT NOT NULL REFERENCES school_homework(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      answer TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'submitted',
+      score INTEGER,
+      created_at TEXT NOT NULL,
+      UNIQUE(homework_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_school_homework_submissions_hw ON school_homework_submissions(homework_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0028_homework_group_booking", new Date().toISOString());
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

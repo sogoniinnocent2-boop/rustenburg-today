@@ -431,6 +431,22 @@ test("roles, geography, tickets, groups and property requests", () => {
   assert.equal(createTicketOrder(resident, promoTicket, 1, "ONCE").amountCents, 9000);
   assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "ONCE"), /use limit|no longer available/i);
 
+  const groupTicket = addTicketType(seller, promoEvent.id, { name: "Group", priceCents: 2000, capacity: 20 });
+  assert.throws(
+    () => createTicketOrder(buyer, groupTicket, 9),
+    /Group bookings are limited to 8 tickets/i,
+  );
+  const groupOrder = createTicketOrder(buyer, groupTicket, 3, undefined, "Family table");
+  assert.equal(groupOrder.amountCents, 6000);
+  assert.equal(
+    get<{ group_name: string | null; quantity: number }>("SELECT group_name, quantity FROM ticket_orders WHERE id = ?", groupOrder.id)?.group_name,
+    "Family table",
+  );
+  assert.equal(
+    get<{ quantity: number }>("SELECT quantity FROM ticket_orders WHERE id = ?", groupOrder.id)?.quantity,
+    3,
+  );
+
   const report = organiserEventReport(seller, event.id);
   assert.equal(report.eventId, event.id);
   assert.ok(report.soldPaid >= 2);

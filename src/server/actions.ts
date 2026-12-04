@@ -24,10 +24,10 @@ import {
 import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff, revokeDepartment, requireAssigned } from "./departments";
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
-import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
+import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
 import { initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "./payments";
-import { attemptChallenge, decideTutorBooking, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, updateSchoolAnnouncement } from "./education";
+import { attemptChallenge, createHomework, decideTutorBooking, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
 import { subscribeAlert, setPreference, markNotificationsRead, followTopic, followStory, subscribeOfficialNews, unsubscribeOfficialNews } from "./alerts";
@@ -708,6 +708,10 @@ export async function orderAction(form: FormData): Promise<void> {
       updateSellerFulfilmentStatus(user, text(form, "id"), status);
       redirect(`/${locale}/account/orders?notice=updated`);
     }
+    if (intent === "review") {
+      createProductReview(user, text(form, "id"), Number(text(form, "rating")), text(form, "body"));
+      redirect(`/${locale}/marketplace/${text(form, "slug")}?notice=reviewed`);
+    }
     const order = createOrder(user, text(form, "id"), Number(text(form, "quantity") || 1), text(form, "fulfilment") === "delivery" ? "delivery" : "collection", text(form, "notes"));
     redirect(`/${locale}/account/orders?notice=unpaid&order=${order.id}`);
   } catch (error) {
@@ -1101,7 +1105,13 @@ export async function ticketOrderAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    const order = createTicketOrder(user, text(form, "ticket"), Number(text(form, "quantity") || 1), text(form, "promo") || undefined);
+    const order = createTicketOrder(
+      user,
+      text(form, "ticket"),
+      Number(text(form, "quantity") || 1),
+      text(form, "promo") || undefined,
+      text(form, "group_name") || undefined,
+    );
     redirect(`/${locale}/tickets?notice=${order.amountCents === 0 ? "issued" : "unpaid"}`);
   } catch (error) {
     fail(locale, "/tickets", error);
@@ -1429,6 +1439,19 @@ export async function educationAction(form: FormData): Promise<void> {
       });
     } else if (intent === "announcement") {
       updateSchoolAnnouncement(user, text(form, "school"), text(form, "announcement"));
+    } else if (intent === "homework_create") {
+      createHomework(user, {
+        schoolId: text(form, "school"),
+        title: text(form, "title"),
+        subject: text(form, "subject"),
+        body: text(form, "body"),
+        dueAt: text(form, "due") || null,
+        status: text(form, "status") === "draft" ? "draft" : "published",
+      });
+    } else if (intent === "homework_submit") {
+      submitHomework(user, text(form, "homework"), text(form, "answer"));
+    } else if (intent === "homework_review") {
+      reviewHomework(user, text(form, "submission"), Number(text(form, "score")));
     } else if (intent === "tutor_book") {
       requestTutorBooking(user, {
         tutorUserId: text(form, "tutor"),

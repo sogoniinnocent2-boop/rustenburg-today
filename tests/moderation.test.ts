@@ -4,8 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, verifyEmail, type SessionUser } from "../src/server/auth";
-import { cancelUnpaidOrder, createOrder, createProduct, getProduct, moderateProduct, updateSellerFulfilmentStatus } from "../src/server/commerce";
+import { cancelUnpaidOrder, createOrder, createProduct, createProductReview, getProduct, listProductReviews, moderateProduct, updateSellerFulfilmentStatus } from "../src/server/commerce";
 import { get, run } from "../src/server/db";
+import { AppError } from "../src/server/errors";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole, hasPermission } from "../src/server/permissions";
 import { applyPaymentWebhook } from "../src/server/payments";
@@ -126,6 +127,54 @@ test("seller fulfilment status updates only after payment is paid", () => {
   updateSellerFulfilmentStatus(seller, paidOrder.id, "completed");
   assert.equal(get<{ order_status: string }>("SELECT order_status FROM marketplace_orders WHERE id = ?", paidOrder.id)?.order_status, "completed");
   assert.throws(() => updateSellerFulfilmentStatus(stranger, paidOrder.id, "completed"), /seller/i);
+});
+
+test("product reviews are allowed only after a paid order", () => {
+  process.env.PAYMENT_WEBHOOK_SECRET = "test-secret";
+  const product = createProduct(seller, {
+    title: "Review kettle",
+    description: "A kettle used only to test marketplace review-after-pay rules.",
+    priceRands: "40.00",
+    condition: "new",
+    categorySlug: "barbers",
+  });
+  moderateProduct(admin, product.id, "publish");
+
+  assert.throws(
+    () => createProductReview(buyer, product.id, 5, "Looks good before paying."),
+    (error: unknown) => error instanceof AppError && error.status === 403 && /after a paid order/i.test(error.message),
+  );
+
+  const unpaid = createOrder(buyer, product.id, 1, "collection");
+  assert.throws(
+    () => createProductReview(buyer, product.id, 4, "Still unpaid so this should fail."),
+    (error: unknown) => error instanceof AppError && error.status === 403,
+  );
+
+  const body = JSON.stringify({
+    event_id: `evt_review_${unpaid.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: unpaid.id,
+    amount_cents: 4000,
+    currency: "ZAR",
+  });
+  const signature = createHmac("sha256", "test-secret").update(body).digest("hex");
+  assert.equal(applyPaymentWebhook(body, signature).status, "processed");
+
+  const reviewId = createProductReview(buyer, product.id, 5, "Arrived quickly and worked as described.");
+  assert.ok(reviewId);
+  const listed = listProductReviews(product.id);
+  assert.equal(listed.length, 1);
+  assert.equal(Number(listed[0].rating), 5);
+  assert.match(String(listed[0].body), /worked as described/i);
+  const page = getProduct(String(get<{ slug: string }>("SELECT slug FROM products WHERE id = ?", product.id)?.slug));
+  assert.ok(page);
+  assert.equal((page?.reviews as unknown[]).length, 1);
+  assert.throws(
+    () => createProductReview(seller, product.id, 5, "Seller self-review should fail."),
+    (error: unknown) => error instanceof AppError && /own listing/i.test(error.message),
+  );
 });
 
 test("image uploads accept known pictures and refuse the rest", () => {

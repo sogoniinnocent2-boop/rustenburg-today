@@ -278,3 +278,179 @@ export function decideTutorBooking(user: SessionUser, bookingId: string, accept:
   run("UPDATE tutor_booking_requests SET status = ? WHERE id = ?", accept ? "accepted" : "declined", bookingId);
   audit(user.id, accept ? "tutor.booking.accept" : "tutor.booking.decline", "tutor_booking", bookingId);
 }
+
+function assertSchoolOwnerOrAdmin(user: SessionUser, schoolId: string): { id: string; owner_id: string; status: string } {
+  const school = get<{ id: string; owner_id: string; status: string }>(
+    "SELECT id, owner_id, status FROM schools WHERE id = ? AND deleted_at IS NULL",
+    schoolId,
+  );
+  if (!school) throw new AppError(404, "School not found");
+  if (school.owner_id !== user.id && !hasPermission(user.id, "admin.access")) {
+    throw new AppError(403, "Only the school owner or an administrator can manage homework");
+  }
+  return school;
+}
+
+export function createHomework(
+  user: SessionUser,
+  input: { schoolId: string; title: string; subject: string; body: string; dueAt?: string | null; status?: "published" | "draft" },
+): string {
+  ensureReady();
+  assertActive(user);
+  assertSchoolOwnerOrAdmin(user, input.schoolId);
+  const title = input.title.trim().slice(0, 160);
+  const subject = input.subject.trim().slice(0, 80);
+  const body = input.body.trim().slice(0, 8000);
+  if (title.length < 2) throw new AppError(400, "Add a homework title");
+  if (subject.length < 2) throw new AppError(400, "Add a subject");
+  if (body.length < 8) throw new AppError(400, "Add homework instructions");
+  const status = input.status === "published" ? "published" : "draft";
+  const dueAt = input.dueAt?.trim() ? input.dueAt.trim().slice(0, 40) : null;
+  const id = newId();
+  run(
+    `INSERT INTO school_homework
+      (id, school_id, title, subject, due_at, body, created_by, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    input.schoolId,
+    title,
+    subject,
+    dueAt,
+    body,
+    user.id,
+    status,
+    new Date().toISOString(),
+  );
+  audit(user.id, "school.homework.create", "school_homework", id);
+  return id;
+}
+
+/** Lists homework for a school. Drafts are visible only to the school owner or an admin. Scores are never listed here. */
+export function listHomework(schoolId: string, viewer?: SessionUser | null): Array<Record<string, unknown>> {
+  ensureReady();
+  const school = get<{ id: string; owner_id: string }>("SELECT id, owner_id FROM schools WHERE id = ? AND deleted_at IS NULL", schoolId);
+  if (!school) return [];
+  const canSeeDrafts =
+    Boolean(viewer) && (school.owner_id === viewer!.id || hasPermission(viewer!.id, "admin.access"));
+  if (canSeeDrafts) {
+    return all(
+      `SELECT id, school_id, title, subject, due_at, body, created_by, status, created_at
+       FROM school_homework WHERE school_id = ? ORDER BY created_at DESC`,
+      schoolId,
+    );
+  }
+  return all(
+    `SELECT id, school_id, title, subject, due_at, body, created_by, status, created_at
+     FROM school_homework WHERE school_id = ? AND status = 'published' ORDER BY created_at DESC`,
+    schoolId,
+  );
+}
+
+export function submitHomework(user: SessionUser, homeworkId: string, answer: string): string {
+  ensureReady();
+  assertActive(user);
+  const homework = get<{ id: string; school_id: string; status: string }>(
+    "SELECT id, school_id, status FROM school_homework WHERE id = ?",
+    homeworkId,
+  );
+  if (!homework || homework.status !== "published") throw new AppError(404, "Homework not found");
+  const school = get(
+    "SELECT id FROM schools WHERE id = ? AND status = 'published' AND deleted_at IS NULL",
+    homework.school_id,
+  );
+  if (!school) throw new AppError(404, "School not found");
+  const clean = answer.trim().slice(0, 8000);
+  if (clean.length < 1) throw new AppError(400, "Enter your answer");
+  rateLimit(`homework-submit:${user.id}`, 40, 60 * 60 * 1000);
+  const existing = get<{ id: string }>(
+    "SELECT id FROM school_homework_submissions WHERE homework_id = ? AND user_id = ?",
+    homeworkId,
+    user.id,
+  );
+  if (existing) {
+    run(
+      "UPDATE school_homework_submissions SET answer = ?, status = 'submitted', score = NULL WHERE id = ?",
+      clean,
+      existing.id,
+    );
+    audit(user.id, "school.homework.resubmit", "school_homework_submission", existing.id);
+    return existing.id;
+  }
+  const id = newId();
+  run(
+    `INSERT INTO school_homework_submissions
+      (id, homework_id, user_id, answer, status, score, created_at)
+     VALUES (?, ?, ?, ?, 'submitted', NULL, ?)`,
+    id,
+    homeworkId,
+    user.id,
+    clean,
+    new Date().toISOString(),
+  );
+  audit(user.id, "school.homework.submit", "school_homework_submission", id);
+  return id;
+}
+
+/** Owner/admin review. Scores stay private to the school owner/admin and the submitter. */
+export function reviewHomework(user: SessionUser, submissionId: string, score: number): void {
+  ensureReady();
+  assertActive(user);
+  const row = get<{ id: string; homework_id: string; school_id: string }>(
+    `SELECT s.id, s.homework_id, h.school_id
+     FROM school_homework_submissions s
+     JOIN school_homework h ON h.id = s.homework_id
+     WHERE s.id = ?`,
+    submissionId,
+  );
+  if (!row) throw new AppError(404, "Submission not found");
+  assertSchoolOwnerOrAdmin(user, row.school_id);
+  if (!Number.isInteger(score) || score < 0 || score > 100) throw new AppError(400, "Enter a whole-number score from 0 to 100");
+  run("UPDATE school_homework_submissions SET status = 'reviewed', score = ? WHERE id = ?", score, submissionId);
+  audit(user.id, "school.homework.review", "school_homework_submission", submissionId, { score });
+}
+
+/** Submissions with scores — school owner/admin only. Never expose publicly. */
+export function listHomeworkSubmissions(user: SessionUser, homeworkId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  assertActive(user);
+  const homework = get<{ id: string; school_id: string }>("SELECT id, school_id FROM school_homework WHERE id = ?", homeworkId);
+  if (!homework) throw new AppError(404, "Homework not found");
+  assertSchoolOwnerOrAdmin(user, homework.school_id);
+  const rows = all<{
+    id: string;
+    homework_id: string;
+    user_id: string;
+    answer: string;
+    status: string;
+    score: number | null;
+    created_at: string;
+    display_name: string;
+    is_minor: number;
+  }>(
+    `SELECT s.id, s.homework_id, s.user_id, s.answer, s.status, s.score, s.created_at, p.display_name, u.is_minor
+     FROM school_homework_submissions s
+     JOIN profiles p ON p.user_id = s.user_id
+     JOIN users u ON u.id = s.user_id
+     WHERE s.homework_id = ?
+     ORDER BY s.created_at DESC`,
+    homeworkId,
+  );
+  return rows.map((row) => ({
+    ...row,
+    display_name: anonymizeLearnerName(row.display_name, row.is_minor === 1),
+  }));
+}
+
+/** Own submission including private score when reviewed. */
+export function getMyHomeworkSubmission(user: SessionUser, homeworkId: string): Record<string, unknown> | null {
+  ensureReady();
+  assertActive(user);
+  return (
+    get<Record<string, unknown>>(
+      `SELECT id, homework_id, user_id, answer, status, score, created_at
+       FROM school_homework_submissions WHERE homework_id = ? AND user_id = ?`,
+      homeworkId,
+      user.id,
+    ) ?? null
+  );
+}

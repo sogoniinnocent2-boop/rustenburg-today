@@ -114,7 +114,8 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                 <form action={ticketOrderAction} className="mt-3 flex flex-wrap items-center gap-2">
                   <input type="hidden" name="locale" value={locale} />
                   <select name="ticket" className="rounded-full border px-3 py-2">{event.tickets.map((ticket) => <option key={String(ticket.ticket_id)} value={String(ticket.ticket_id)}>{String(ticket.ticket_type)}</option>)}</select>
-                  <input name="quantity" type="number" min={1} max={8} defaultValue={1} className="w-20 rounded-full border px-3 py-2" />
+                  <input name="quantity" type="number" min={1} max={8} defaultValue={1} title="Group bookings are limited to 8 tickets" aria-label="Quantity, max group size 8" className="w-20 rounded-full border px-3 py-2" />
+                  <input name="group_name" placeholder="Group name (optional)" className="w-44 rounded-full border px-3 py-2" autoComplete="off" />
                   {event.tickets.some((ticket) => Number(ticket.price_cents || 0) > 0) ? (
                     <input name="promo" placeholder="Promo code" className="w-36 rounded-full border px-3 py-2" autoComplete="off" />
                   ) : null}

@@ -243,17 +243,26 @@ function applyPromoDiscount(
   return { amount, promoId: promo.id };
 }
 
+/** Maximum tickets in one group booking order. */
+export const MAX_TICKET_GROUP_SIZE = 8;
+
 export function createTicketOrder(
   user: SessionUser,
   ticketId: string,
   quantity: number,
   promoCode?: string,
+  groupName?: string,
 ): { id: string; amountCents: number; codes: string[] } {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "tickets.buy");
   const qty = Math.floor(quantity);
-  if (qty < 1 || qty > 8) throw new AppError(400, "Choose between 1 and 8 tickets");
+  if (qty < 1 || qty > MAX_TICKET_GROUP_SIZE) {
+    throw new AppError(
+      400,
+      `Group bookings are limited to ${MAX_TICKET_GROUP_SIZE} tickets. Choose a quantity from 1 to ${MAX_TICKET_GROUP_SIZE}.`,
+    );
+  }
   const ticket = get<{ id: string; event_id: string; price_cents: number; capacity: number; reserved_count: number }>(
     `SELECT t.id, t.event_id, t.price_cents, t.capacity, t.reserved_count
      FROM event_tickets t JOIN events e ON e.id = t.event_id
@@ -266,6 +275,7 @@ export function createTicketOrder(
   const baseAmount = ticket.price_cents * qty;
   const codes: string[] = [];
   let amount = baseAmount;
+  const cleanGroup = groupName?.trim().slice(0, 120) || null;
   transaction(() => {
     const discounted = applyPromoDiscount(ticket.event_id, promoCode, baseAmount, stamp);
     amount = discounted.amount;
@@ -292,7 +302,7 @@ export function createTicketOrder(
     }
     const free = amount === 0;
     run(
-      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at, promo_code_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at, promo_code_id, group_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       user.id,
       ticket.event_id,
@@ -302,6 +312,7 @@ export function createTicketOrder(
       free ? "free" : "unpaid",
       stamp,
       discounted.promoId,
+      cleanGroup,
     );
     if (free) {
       for (let index = 0; index < qty; index += 1) {
