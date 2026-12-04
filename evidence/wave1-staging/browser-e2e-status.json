@@ -1,13 +1,101 @@
 {
-  "status": "skipped",
-  "checkedAt": "2026-12-04T07:07:01.755Z",
-  "reason": "PORT env unset — browser E2E blocked without local server or staging URL",
-  "blocker": "evidence/wave1-staging/BLOCKED.md + staging README (empty volume + vars)",
-  "serviceLevelCovered": [
-    "tests/journey.test.ts",
-    "tests/property-viewing.test.ts",
-    "tests/campaign-unpaid.test.ts",
-    "tests/browser-journey-local.test.ts"
+  "status": "partial",
+  "checkedAt": "2026-12-04T10:01:43.877Z",
+  "base": "http://127.0.0.1:3017",
+  "timeoutMs": 30000,
+  "note": "Unauthenticated GETs only — full auth/checkout browser E2E still needs staging URL",
+  "results": [
+    {
+      "route": "/api/v1/health",
+      "status": 200,
+      "location": "",
+      "ms": 662,
+      "bytes": 92,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en",
+      "status": 200,
+      "location": "",
+      "ms": 749,
+      "bytes": 392069,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/auth/sign-in",
+      "status": 200,
+      "location": "",
+      "ms": 579,
+      "bytes": 222675,
+      "stackTrace": false,
+      "signInForm": true,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/auth/sign-up",
+      "status": 200,
+      "location": "",
+      "ms": 510,
+      "bytes": 227757,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/property",
+      "status": 200,
+      "location": "",
+      "ms": 491,
+      "bytes": 209254,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": true
+    },
+    {
+      "route": "/en/plans",
+      "status": 200,
+      "location": "",
+      "ms": 621,
+      "bytes": 223185,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/my",
+      "status": 307,
+      "location": "/en/auth/sign-in?next=/my",
+      "ms": 417,
+      "bytes": 182663,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/cart",
+      "status": 307,
+      "location": "/en/auth/sign-in?next=/cart",
+      "ms": 351,
+      "bytes": 182668,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    },
+    {
+      "route": "/en/account/advertisements",
+      "status": 307,
+      "location": "/en/auth/sign-in",
+      "ms": 383,
+      "bytes": 185764,
+      "stackTrace": false,
+      "signInForm": null,
+      "viewingCta": null
+    }
   ],
+  "hardFails": [],
   "startedServer": false
 }

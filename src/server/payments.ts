@@ -797,8 +797,16 @@ export function requestRefund(user: SessionUser, paymentId: string, amountCents:
   ensureReady();
   requirePermission(user.id, "payments.reconcile");
   const payment = get<{ amount_cents: number; status: string }>("SELECT amount_cents, status FROM payments WHERE id = ?", paymentId);
-  if (!payment || payment.status !== "verified") throw new AppError(400, "Only a verified payment can be refunded");
-  if (amountCents <= 0 || amountCents > payment.amount_cents) throw new AppError(400, "Refund amount is not valid");
+  if (!payment || (payment.status !== "verified" && payment.status !== "partially_refunded")) {
+    throw new AppError(400, "Only a verified or partially refunded payment can be refunded");
+  }
+  const already = get<{ c: number }>(
+    `SELECT COALESCE(SUM(amount_cents), 0) as c FROM refunds
+     WHERE payment_id = ? AND status IN ('requested', 'processed', 'processed_offline')`,
+    paymentId,
+  );
+  const remaining = payment.amount_cents - Number(already?.c ?? 0);
+  if (amountCents <= 0 || amountCents > remaining) throw new AppError(400, "Refund amount is not valid");
   const clean = reason.trim();
   if (!clean) throw new AppError(400, "Add a reason for the refund");
   const id = newId();
@@ -817,7 +825,14 @@ export function markRefundProcessed(user: SessionUser, refundId: string): void {
   const payment = get<{ reference_type: string; reference_id: string; amount_cents: number }>("SELECT reference_type, reference_id, amount_cents FROM payments WHERE id = ?", refund.payment_id);
   transaction(() => {
     run("UPDATE refunds SET status = 'processed_offline', processed_at = ? WHERE id = ?", stamp, refundId);
-    if (payment && refund.amount_cents === payment.amount_cents) {
+    if (!payment) return;
+    const refundedTotal = get<{ c: number }>(
+      `SELECT COALESCE(SUM(amount_cents), 0) as c FROM refunds
+       WHERE payment_id = ? AND status IN ('processed', 'processed_offline')`,
+      refund.payment_id,
+    );
+    const total = Number(refundedTotal?.c ?? 0);
+    if (total >= payment.amount_cents) {
       run("UPDATE payments SET status = 'refunded' WHERE id = ?", refund.payment_id);
       if (payment.reference_type === "order") {
         run("UPDATE marketplace_orders SET payment_status = 'refunded', order_status = 'refunded', updated_at = ? WHERE id = ?", stamp, payment.reference_id);
@@ -825,6 +840,9 @@ export function markRefundProcessed(user: SessionUser, refundId: string): void {
       if (payment.reference_type === "ticket") {
         run("UPDATE ticket_orders SET payment_status = 'refunded' WHERE id = ?", payment.reference_id);
       }
+    } else if (total > 0) {
+      // Honest PARTIAL: seat-level offline refunds do not invent a full provider refund.
+      run("UPDATE payments SET status = 'partially_refunded' WHERE id = ? AND status IN ('verified', 'partially_refunded')", refund.payment_id);
     }
   });
   audit(user.id, "refund.process", "refund", refundId);
@@ -879,7 +897,9 @@ export function processTicketRefundOffline(user: SessionUser, ticketCode: string
   );
   if (!order || order.payment_status !== "paid") throw new AppError(409, "Ticket order is not paid");
   const payment = get<{ id: string; amount_cents: number; status: string }>(
-    "SELECT id, amount_cents, status FROM payments WHERE reference_type = 'ticket' AND reference_id = ? AND status = 'verified' ORDER BY created_at DESC LIMIT 1",
+    `SELECT id, amount_cents, status FROM payments
+     WHERE reference_type = 'ticket' AND reference_id = ? AND status IN ('verified', 'partially_refunded')
+     ORDER BY created_at DESC LIMIT 1`,
     order.id,
   );
   if (!payment) throw new AppError(404, "Verified ticket payment not found");

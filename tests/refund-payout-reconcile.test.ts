@@ -15,7 +15,7 @@ import {
 import { createEvent, publishEvent } from "../src/server/city";
 import { createOrder, createProduct, moderateProduct } from "../src/server/commerce";
 import { setPlanPrice, subscribe } from "../src/server/commercial";
-import { get } from "../src/server/db";
+import { all, get } from "../src/server/db";
 import { AppError } from "../src/server/errors";
 import { useTestDatabase } from "../src/server/init";
 import {
@@ -183,6 +183,49 @@ test("ticket refund_requested can be marked processed offline via requestRefund 
     get<{ status: string }>("SELECT status FROM refunds WHERE id = ?", refundId)?.status,
     "processed_offline",
   );
+  assert.equal(
+    get<{ status: string }>("SELECT status FROM payments WHERE reference_type = 'ticket' AND reference_id = ?", held.id)?.status,
+    "refunded",
+  );
+  assert.equal(
+    get<{ payment_status: string }>("SELECT payment_status FROM ticket_orders WHERE id = ?", held.id)?.payment_status,
+    "refunded",
+  );
+});
+
+test("multi-seat ticket refund stays partially_refunded until the last seat", () => {
+  const event = createEvent(organiser, {
+    title: "Two seat refund night",
+    description: "Automated suite event for proportional multi-seat offline ticket refunds.",
+    category: "music",
+    start: "2026-12-21T18:00:00.000Z",
+  });
+  publishEvent(admin, event.id);
+  const ticketTypeId = addTicketType(organiser, event.id, { name: "Pair", priceCents: 2000, capacity: 10 });
+  const held = createTicketOrder(buyer, ticketTypeId, 2);
+  payTicket(held.id, 4000, `ticket-multi-${held.id}`);
+  const seats = all<{ code: string }>("SELECT code FROM issued_tickets WHERE order_id = ? ORDER BY code", held.id);
+  assert.equal(seats.length, 2);
+
+  requestTicketRefund(buyer, seats[0]!.code, "One seat cannot attend");
+  const first = processTicketRefundOffline(admin, seats[0]!.code, "Partial EFT seat 1");
+  assert.ok(first);
+  assert.equal(
+    get<{ status: string }>("SELECT status FROM payments WHERE reference_type = 'ticket' AND reference_id = ?", held.id)?.status,
+    "partially_refunded",
+  );
+  assert.equal(
+    get<{ payment_status: string }>("SELECT payment_status FROM ticket_orders WHERE id = ?", held.id)?.payment_status,
+    "paid",
+  );
+  assert.equal(
+    get<{ c: number }>("SELECT amount_cents as c FROM refunds WHERE id = ?", first)?.c,
+    2000,
+  );
+
+  requestTicketRefund(buyer, seats[1]!.code, "Second seat also cancelled");
+  const second = processTicketRefundOffline(admin, seats[1]!.code, "Final EFT seat 2");
+  assert.ok(second);
   assert.equal(
     get<{ status: string }>("SELECT status FROM payments WHERE reference_type = 'ticket' AND reference_id = ?", held.id)?.status,
     "refunded",

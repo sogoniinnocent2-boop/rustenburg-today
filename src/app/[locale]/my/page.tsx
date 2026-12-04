@@ -68,7 +68,7 @@ export default async function MyRustenburgPage({
             </Link>
             {" · "}
             <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
-              Full seller / organiser statement
+              Full seller / organiser statement + bank details
             </Link>
           </p>
         </section>
