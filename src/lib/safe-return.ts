@@ -1,4 +1,7 @@
 const EXTRA = new Set([
+  "/my",
+  "/cart",
+  "/plans",
   "/tickets",
   "/community",
   "/community/new",
@@ -17,6 +20,8 @@ const EXTRA = new Set([
   "/business/new",
   "/learn",
   "/learn/new",
+  "/education",
+  "/payments/return",
 ]);
 
 const ALLOWED_QUERY = new Set(["subscribe=1", "notice=subscribed", "notice=unsubscribed"]);
@@ -25,6 +30,7 @@ function allowed(relative: string): boolean {
   if (relative === "/" || relative === "") return true;
   if (relative === "/admin" || /^\/admin\/[a-z0-9-]+$/.test(relative)) return true;
   if (relative === "/desk" || /^\/desk\/[a-z0-9-]+$/.test(relative)) return true;
+  if (relative === "/desks" || /^\/desks\/[a-z0-9-]+$/.test(relative)) return true;
   if (relative === "/department" || /^\/department\/[a-z0-9-]+$/.test(relative)) return true;
   if (relative === "/safetrack" || relative === "/safetrack/desk") return true;
   if (relative === "/account" || /^\/account\/[a-z]+$/.test(relative)) return true;

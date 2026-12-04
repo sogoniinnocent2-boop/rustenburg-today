@@ -128,7 +128,21 @@ function PostForm({ locale }: { locale: string }) {
   );
 }
 function JobForm({ locale }: { locale: string }) {
-  return <form action={jobAction} className="space-y-3">{common(locale)}<Field label={t(locale, "title")}><input name="title" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "category")}><select name="jobType" className={control}>{["full-time", "part-time", "temporary", "casual", "apprenticeship", "internship", "learnership", "mining", "government", "graduate", "remote", "freelance", "youth"].map((type) => <option key={type}>{type}</option>)}</select></Field><Field label="Closing date"><input name="closing" type="date" className={control} /></Field><button className={button}>{t(locale, "submit")}</button></form>;
+  return (
+    <form action={jobAction} className="space-y-3">
+      {common(locale)}
+      <Field label={t(locale, "title")}><input name="title" className={control} required /></Field>
+      <Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field>
+      <Field label={t(locale, "category")}>
+        <select name="jobType" className={control}>{["full-time", "part-time", "temporary", "casual", "apprenticeship", "internship", "learnership", "mining", "government", "graduate", "remote", "freelance", "youth", "volunteer"].map((type) => <option key={type}>{type}</option>)}</select>
+      </Field>
+      <Field label="Opportunity kind">
+        <select name="jobKind" className={control}>{["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"].map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
+      </Field>
+      <Field label="Closing date"><input name="closing" type="date" className={control} /></Field>
+      <button className={button}>{t(locale, "submit")}</button>
+    </form>
+  );
 }
 function BusinessForm({ locale }: { locale: string }) {
   return <form action={businessAction} className="space-y-3">{common(locale)}<Field label={t(locale, "name")}><input name="name" className={control} required /></Field><Field label={t(locale, "description")}><textarea name="description" className={control} required /></Field><Field label={t(locale, "category")}><select name="category" className={control}>{businessCategories().map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}</select></Field><Field label={t(locale, "phone")}><input name="phone" className={control} /></Field><button className={button}>{t(locale, "submit")}</button></form>;

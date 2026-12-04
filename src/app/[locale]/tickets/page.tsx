@@ -1,12 +1,13 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
 import { Empty, HiddenLocale, Money, Notice, PageIntro, When, button, control } from "@/components/chrome";
+import { PaystackPayForm } from "@/components/paystack-pay";
 import { publishedTickets } from "@/server/discover";
-import { listMyTickets } from "@/server/platform";
-import { ticketOrderAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
+import { listMyTickets, listMyUnpaidTicketOrders, organiserEventReport } from "@/server/platform";
+import { ticketOrderAction, ticketPromoAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
 import { currentUser } from "@/server/session";
 import { hasPermission } from "@/server/permissions";
-import { setting } from "@/server/store";
+import { effectivePaymentMode } from "@/server/payments";
 import { all } from "@/server/db";
 
 export default async function TicketsPage({ params, searchParams }: { params: Promise<{ locale: string }> ; searchParams: Promise<{ error?: string; notice?: string }> }) {
@@ -14,10 +15,12 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
   const query = await searchParams;
   const user = await currentUser();
   const mine = user ? listMyTickets(user.id) : [];
+  const unpaidOrders = user ? listMyUnpaidTicketOrders(user.id) : [];
   const canScan = user ? hasPermission(user.id, "tickets.scan") : false;
   const canManage = user ? hasPermission(user.id, "tickets.manage") : false;
-  const payments = setting("payment_mode", "disabled");
+  const payments = effectivePaymentMode();
   const owned = canManage && user ? all<{ id: string; title: string }>("SELECT id, title FROM events WHERE organiser_id = ? AND deleted_at IS NULL ORDER BY start_at DESC", user.id) : [];
+  const organiserReports = canManage && user ? owned.map((event) => organiserEventReport(user, event.id)) : [];
   const rows = publishedTickets();
   const events = new Map<string, { title: string; slug: string; venue: string; start: string; ticketUrl: string; tickets: Array<Record<string, unknown>> }>();
   for (const row of rows) {
@@ -33,24 +36,49 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
       <Notice error={query.error} notice={query.notice === "issued" ? "Your free ticket is issued. The code is listed below." : query.notice === "unpaid" ? "This reservation is unpaid. A priced ticket is issued only after a signed payment." : query.notice} />
       <p className="mb-4 text-sm">Payment mode: {payments}. A free ticket is issued now. A priced ticket stays unpaid until a signed payment arrives.</p>
       {user ? null : <p className="mb-4 text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/tickets")}>Sign in</Link> to reserve a ticket, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
+      {user && unpaidOrders.length ? (
+        <section className="mb-6 glass-card space-y-3 p-4">
+          <h2 className="font-serif text-2xl">Unpaid reservations</h2>
+          <p className="text-sm text-muted">An unpaid hold is not a ticket. Pay with Paystack only when the provider is enabled; confirmation happens after provider verification.</p>
+          {unpaidOrders.map((order) => (
+            <div key={String(order.id)} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+              <p>
+                {String(order.title)} · {String(order.ticket_type)} · qty {Number(order.quantity)} · <Money cents={Number(order.amount_cents)} /> · unpaid
+              </p>
+              <PaystackPayForm locale={locale} referenceType="ticket" referenceId={String(order.id)} returnPath="/tickets" />
+            </div>
+          ))}
+        </section>
+      ) : null}
       {user ? (
         <section className="mb-6 glass-card space-y-3 p-4">
           <h2 className="font-serif text-2xl">Your tickets</h2>
-          {mine.length ? mine.map((ticket) => (
-            <div key={String(ticket.code)} className="text-sm">
-              <p>{String(ticket.title)}{ticket.venue ? ` · ${ticket.venue}` : ""} · {String(ticket.status)} · {String(ticket.payment_status)}</p>
-              <p className="font-mono">{String(ticket.code)}</p>
+          {mine.length ? mine.map((ticket) => {
+            const code = String(ticket.code);
+            const qrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(code)}`;
+            return (
+            <div key={code} className="flex flex-wrap items-start gap-4 text-sm">
               {ticket.status === "issued" ? (
-                <form action={ticketScanAction} className="mt-1 flex flex-wrap gap-2">
-                  <HiddenLocale locale={locale} />
-                  <input type="hidden" name="intent" value="refund" />
-                  <input type="hidden" name="code" value={String(ticket.code)} />
-                  <input name="reason" required placeholder="Why you are asking for a refund" className={control} />
-                  <button className={button}>Request refund</button>
-                </form>
+                // External QR helper — no offline scanner claim beyond existing scanTicket.
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={qrSrc} alt={`QR for ticket ${code}`} width={160} height={160} className="rounded-lg border bg-white p-1" />
               ) : null}
+              <div className="space-y-1">
+                <p>{String(ticket.title)}{ticket.venue ? ` · ${ticket.venue}` : ""} · {String(ticket.status)} · {String(ticket.payment_status)}</p>
+                <p className="font-mono text-base tracking-wide">{code}</p>
+                {ticket.status === "issued" ? (
+                  <form action={ticketScanAction} className="mt-1 flex flex-wrap gap-2">
+                    <HiddenLocale locale={locale} />
+                    <input type="hidden" name="intent" value="refund" />
+                    <input type="hidden" name="code" value={code} />
+                    <input name="reason" required placeholder="Why you are asking for a refund" className={control} />
+                    <button className={button}>Request refund</button>
+                  </form>
+                ) : null}
+              </div>
             </div>
-          )) : <p className="text-sm text-muted">No issued tickets yet. An unpaid reservation is not a ticket.</p>}
+          );
+          }) : <p className="text-sm text-muted">No issued tickets yet. An unpaid reservation is not a ticket.</p>}
           {canScan ? (
             <form action={ticketScanAction} className="flex flex-wrap gap-2">
               <HiddenLocale locale={locale} />
@@ -86,7 +114,11 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                 <form action={ticketOrderAction} className="mt-3 flex flex-wrap items-center gap-2">
                   <input type="hidden" name="locale" value={locale} />
                   <select name="ticket" className="rounded-full border px-3 py-2">{event.tickets.map((ticket) => <option key={String(ticket.ticket_id)} value={String(ticket.ticket_id)}>{String(ticket.ticket_type)}</option>)}</select>
-                  <input name="quantity" type="number" min={1} max={8} defaultValue={1} className="w-20 rounded-full border px-3 py-2" />
+                  <input name="quantity" type="number" min={1} max={8} defaultValue={1} title="Group bookings are limited to 8 tickets" aria-label="Quantity, max group size 8" className="w-20 rounded-full border px-3 py-2" />
+                  <input name="group_name" placeholder="Group name (optional)" className="w-44 rounded-full border px-3 py-2" autoComplete="off" />
+                  {event.tickets.some((ticket) => Number(ticket.price_cents || 0) > 0) ? (
+                    <input name="promo" placeholder="Promo code" className="w-36 rounded-full border px-3 py-2" autoComplete="off" />
+                  ) : null}
                   <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">{event.tickets.every((ticket) => Number(ticket.price_cents || 0) === 0) ? "Get free ticket" : "Reserve"}</button>
                 </form>
               ) : null}
@@ -97,12 +129,40 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
       {canManage && owned.length ? (
         <section className="glass-card mt-6 space-y-3 p-4">
           <h2 className="font-serif text-2xl">Organiser</h2>
+          {organiserReports.length ? (
+            <div className="space-y-4 text-sm">
+              <p className="font-semibold">Sales and attendance</p>
+              {organiserReports.map((report) => (
+                <div key={report.eventId} className="space-y-2 rounded-2xl bg-white/60 p-3">
+                  <p className="font-semibold">{report.title}</p>
+                  <p>
+                    Sold/paid {report.soldPaid} · Checked in {report.checkedIn} · Refund requested {report.refundRequested} · Unpaid holds {report.unpaidHolds} · Gross paid <Money cents={report.grossPaidCents} /> · Owed payout net <Money cents={report.owedPayoutNetCents} />
+                  </p>
+                  <p className="text-xs text-muted">Owed payout net is a ledger stub for offline bank settlement — not an automatic Paystack Transfer.</p>
+                  {report.ticketTypes.length ? (
+                    <ul className="space-y-1">
+                      {report.ticketTypes.map((row) => (
+                        <li key={row.ticketId}>
+                          {row.ticketType}: sold/paid {row.soldPaid} · checked in {row.checkedIn} · refund requested {row.refundRequested} · unpaid holds {row.unpaidHolds} · gross <Money cents={row.grossPaidCents} />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted">No ticket types listed yet.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : null}
           <form action={ticketTypeAction} className="grid gap-2">
             <HiddenLocale locale={locale} />
             <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
-            <input name="name" required placeholder="Ticket type" className={control} />
+            <input name="name" required placeholder="e.g. General, VIP, or Early bird" className={control} />
             <input name="price" placeholder="Price in rands, such as 150.00" className={control} />
             <input name="capacity" type="number" min={0} placeholder="Capacity" className={control} />
+            <input name="sales_start" type="datetime-local" placeholder="Sales start (optional early bird)" className={control} title="Sales open at" />
+            <input name="sales_end" type="datetime-local" placeholder="Sales end (optional)" className={control} title="Sales close at" />
+            <p className="text-xs text-muted">Free-form name — suggested categories: General, VIP, Early bird. Optional sales window for early-bird or timed types; leave blank for always-on sales.</p>
             <button className={button}>Add ticket type</button>
           </form>
           <form action={complimentaryAction} className="grid gap-2">
@@ -112,6 +172,18 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             <input name="quantity" type="number" min={1} max={8} defaultValue={1} className={control} />
             <input name="reason" required placeholder="Why this ticket is complimentary" className={control} />
             <button className={button}>Issue complimentary</button>
+          </form>
+          <form action={ticketPromoAction} className="grid gap-2">
+            <HiddenLocale locale={locale} />
+            <p className="text-sm font-semibold">Promo code</p>
+            <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
+            <input name="code" required placeholder="Code, such as EARLYBIRD" className={control} />
+            <input name="percent" type="number" min={1} max={90} placeholder="Percent off 1–90 (or leave blank)" className={control} />
+            <input name="amount" placeholder="Fixed amount off in rands, such as 20.00" className={control} />
+            <input name="max" type="number" min={1} placeholder="Max uses, optional" className={control} />
+            <input name="starts" type="datetime-local" className={control} />
+            <input name="ends" type="datetime-local" className={control} />
+            <button className={button}>Add promo code</button>
           </form>
         </section>
       ) : null}

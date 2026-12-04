@@ -1,0 +1,32 @@
+{
+  "ranAt": "2026-12-04T12:40:00+02:00",
+  "command": "npx tsx scripts/restore-drill.ts",
+  "result": {
+    "same": true,
+    "seconds": 0.07,
+    "before": {
+      "users": 4,
+      "profiles": 1,
+      "posts": 1,
+      "books": 1,
+      "listings": 1,
+      "orders": 1,
+      "unpaid": "unpaid",
+      "sessions": 1,
+      "mediaBytes": 4
+    },
+    "after": {
+      "users": 4,
+      "profiles": 1,
+      "posts": 1,
+      "books": 1,
+      "listings": 1,
+      "orders": 1,
+      "unpaid": "unpaid",
+      "sessions": 1,
+      "mediaBytes": 4
+    }
+  },
+  "verdict": "PASS",
+  "note": "Disposable DATA_DIR + temp BACKUP_OFFSITE_DIR with allowSameVolume for the drill. Staging sets BACKUP_OFFSITE_DIR=/rt-offsite-backups and BACKUP_ALLOW_SAME_VOLUME=true (Railway single-volume honesty). Durable different physical disk still owner when available."
+}

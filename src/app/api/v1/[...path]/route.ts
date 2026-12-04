@@ -2,13 +2,22 @@ import { readFileSync } from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { hmacHex } from "@/server/crypto";
-import { userFromCookie } from "@/server/auth";
+import { loginAccount, userFromCookie } from "@/server/auth";
 import { listNotifications } from "@/server/alerts";
 import { briefingRss } from "@/server/engage";
 import { eligiblePopup, markPopupShown, recordAdEvent } from "@/server/commerce";
 import { deskStoryReportCsv } from "@/server/departments";
 import { ensureReady } from "@/server/init";
-import { applyPaymentWebhook } from "@/server/payments";
+import { cancelPlan, subscribe } from "@/server/commercial";
+import {
+  applyPaymentWebhook,
+  applyPaystackWebhook,
+  initializePaystackPayment,
+  listUserPayments,
+  paymentProviderStatus,
+  resolvePayable,
+  type PaymentReferenceType,
+} from "@/server/payments";
 import { searchPlatform, searchSuggest } from "@/server/search";
 import { readUpload } from "@/server/uploads";
 import { get } from "@/server/db";
@@ -94,11 +103,25 @@ async function weatherReport(url: URL) {
 function originAllowed(request: Request): boolean {
   if (request.method === "GET" || request.method === "HEAD") return true;
   const url = new URL(request.url);
-  if (url.pathname === "/api/v1/payments/webhook") return true;
+  if (url.pathname === "/api/v1/payments/webhook" || url.pathname === "/api/v1/payments/webhook/paystack") return true;
+  // JSON login is used by staging E2E / API clients without a browser Origin.
+  if (url.pathname === "/api/v1/auth/login") return true;
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (!origin || !host) return false;
   return new URL(origin).host === host;
+}
+
+/** Public site origin for redirects — Railway proxies make request.url look like localhost. */
+function publicSiteOrigin(request: Request): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim().replace(/\/$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) return configured;
+  const forwardedHost = (request.headers.get("x-forwarded-host") || "").split(",")[0]?.trim();
+  const host = forwardedHost || request.headers.get("host") || new URL(request.url).host;
+  const protoHeader = (request.headers.get("x-forwarded-proto") || "").split(",")[0]?.trim();
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  const proto = protoHeader || (local ? "http" : "https");
+  return `${proto}://${host}`;
 }
 
 export async function GET(request: Request, context: { params: Promise<{ path: string[] }> }) {
@@ -120,6 +143,26 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
       users: users?.count ?? 0,
       usersActive: usersActive?.count ?? 0,
     });
+  }
+  if (key === "payments/callback") {
+    // Paystack redirects browsers here with ?reference= / ?trxref= (GET).
+    // Prefer public site URL / forwarded host — Railway internal request.url is localhost.
+    const locale = (url.searchParams.get("locale") || "en").slice(0, 8);
+    const publicBase = publicSiteOrigin(request);
+    const target = new URL(`/${locale}/payments/return`, publicBase);
+    url.searchParams.forEach((value, name) => {
+      if (name !== "locale") target.searchParams.set(name, value);
+    });
+    return NextResponse.redirect(target, 303);
+  }
+  if (key === "payments/provider-status") {
+    // Safe boolean status only — never returns secret values.
+    return json(paymentProviderStatus());
+  }
+  if (key === "payments/mine") {
+    const user = userFromCookie(cookieOf(request));
+    if (!user) return fail("Sign in required", 401);
+    return json(listUserPayments(user.id));
   }
   if (key === "search/suggest") return json(searchSuggest(url.searchParams.get("q") || ""));
   if (key === "search") {
@@ -200,14 +243,113 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
   if (!originAllowed(request)) return fail("Cross-origin request blocked", 403);
   ensureReady();
   const key = path.join("/");
-  if (key === "payments/webhook") {
+  if (key === "payments/webhook" || key === "payments/webhook/paystack") {
+    // Exact raw body — never re-serialize JSON before HMAC verification.
     const body = await request.text();
+    const paystackSignature =
+      request.headers.get("paystack-signature") || request.headers.get("Paystack-Signature");
+    const legacyPaystackSignature =
+      request.headers.get("x-paystack-signature") || request.headers.get("X-Paystack-Signature");
+    const sandboxSignature = request.headers.get("x-payment-signature");
     try {
-      const result = applyPaymentWebhook(body, request.headers.get("x-payment-signature"));
+      if (key === "payments/webhook/paystack" || paystackSignature || legacyPaystackSignature) {
+        const result = applyPaystackWebhook(body, {
+          paystackSignature,
+          legacySignature: legacyPaystackSignature,
+        });
+        return json(result, result.status === "ignored" ? 200 : 200);
+      }
+      const result = applyPaymentWebhook(body, sandboxSignature);
       return json(result);
     } catch (error) {
-      const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
+      const status =
+        typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
       return fail(error instanceof Error ? error.message : "Payment rejected", status);
+    }
+  }
+  if (key === "auth/login") {
+    try {
+      const body = (await request.json().catch(() => ({}))) as { email?: string; password?: string };
+      const result = loginAccount(String(body.email || ""), String(body.password || ""), {
+        ip: request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "api",
+        userAgent: request.headers.get("user-agent") || undefined,
+      });
+      const response = json({
+        id: result.user.id,
+        email: result.user.email,
+        displayName: result.user.displayName,
+        roles: result.user.roles,
+      });
+      response.cookies.set("rt_session", result.cookie, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+        maxAge: 14 * 24 * 60 * 60,
+      });
+      return response;
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Sign in failed", status);
+    }
+  }
+  if (key === "plans/subscribe") {
+    const user = userFromCookie(cookieOf(request));
+    if (!user) return fail("Sign in required", 401);
+    try {
+      const body = (await request.json().catch(() => ({}))) as { plan?: string; interval?: string };
+      const interval = body.interval === "annual" ? "annual" : "monthly";
+      const result = subscribe(user, String(body.plan || ""), interval);
+      return json(result);
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Subscribe failed", status);
+    }
+  }
+  if (key === "plans/cancel") {
+    const user = userFromCookie(cookieOf(request));
+    if (!user) return fail("Sign in required", 401);
+    try {
+      cancelPlan(user);
+      return json({ cancelled: true });
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Cancel failed", status);
+    }
+  }
+  if (key === "payments/initialize") {
+    const user = userFromCookie(cookieOf(request));
+    if (!user) return fail("Sign in required", 401);
+    try {
+      const body = (await request.json().catch(() => ({}))) as {
+        reference_type?: string;
+        reference_id?: string;
+        callback_url?: string;
+      };
+      const referenceType = body.reference_type as PaymentReferenceType;
+      const referenceId = String(body.reference_id || "");
+      if (!["order", "course", "campaign", "ticket", "subscription"].includes(referenceType)) {
+        return fail("Choose a valid reference_type", 400);
+      }
+      if (!/^[0-9a-f-]{36}$/i.test(referenceId)) return fail("Choose a valid reference_id", 400);
+      const payable = resolvePayable(referenceType, referenceId, user.id);
+      const siteOrigin = publicSiteOrigin(request);
+      const callbackUrl =
+        typeof body.callback_url === "string" && body.callback_url.trim()
+          ? body.callback_url.trim()
+          : `${siteOrigin}/api/v1/payments/callback?locale=en`;
+      const result = await initializePaystackPayment({
+        email: user.email,
+        amountCents: payable.amountCents,
+        referenceType,
+        referenceId,
+        userId: user.id,
+        callbackUrl,
+      });
+      return json(result);
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Payment initialize failed", status);
     }
   }
   if (key === "orders/pay" || key.endsWith("/pay")) return fail("Payments are confirmed only by the payment provider", 403);

@@ -1,0 +1,7 @@
+{
+  "status": "skipped",
+  "checkedAt": "2026-12-04T12:01:49.536Z",
+  "reason": "PORT unset — HTTP browser journey not run; service-level journey covered in this file",
+  "blocker": "Staging URL / local Next with PORT required for authenticated browser E2E",
+  "startedServer": false
+}

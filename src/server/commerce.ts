@@ -371,7 +371,72 @@ export function getProduct(slug: string): Record<string, unknown> | null {
   ensureReady();
   const product = get<Record<string, unknown>>("SELECT * FROM products WHERE (slug = ? OR id = ?) AND listing_status = 'published' AND deleted_at IS NULL", slug, slug);
   if (!product) return null;
-  return { ...product, images: all("SELECT image_url FROM product_images WHERE product_id = ? ORDER BY position", product.id) };
+  return {
+    ...product,
+    images: all("SELECT image_url FROM product_images WHERE product_id = ? ORDER BY position", product.id),
+    reviews: listProductReviews(String(product.id)),
+  };
+}
+
+export function listProductReviews(productId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT r.id, r.rating, r.body, r.created_at, p.display_name
+     FROM product_reviews r
+     JOIN profiles p ON p.user_id = r.user_id
+     WHERE r.product_id = ? AND r.status = 'published'
+     ORDER BY r.created_at DESC`,
+    productId,
+  );
+}
+
+/** Buyer reviews only after a paid marketplace order for the product. Uses existing product_reviews. */
+export function createProductReview(user: SessionUser, productId: string, rating: number, body: string): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new AppError(400, "Rate from 1 to 5");
+  const product = get<{ id: string; seller_id: string; listing_status: string }>(
+    "SELECT id, seller_id, listing_status FROM products WHERE id = ? AND deleted_at IS NULL",
+    productId,
+  );
+  if (!product || product.listing_status !== "published") throw new AppError(404, "Listing not found");
+  if (product.seller_id === user.id) throw new AppError(400, "You cannot review your own listing");
+  const paid = get(
+    `SELECT o.id FROM marketplace_orders o
+     JOIN marketplace_order_items i ON i.order_id = o.id
+     WHERE o.buyer_id = ? AND i.product_id = ? AND o.payment_status = 'paid'
+     LIMIT 1`,
+    user.id,
+    productId,
+  );
+  if (!paid) throw new AppError(403, "You can review a product only after a paid order");
+  const clean = body.trim().slice(0, 2000);
+  if (clean.length < 4) throw new AppError(400, "Write a short review");
+  const existing = get<{ id: string }>("SELECT id FROM product_reviews WHERE product_id = ? AND user_id = ?", productId, user.id);
+  if (existing) {
+    run(
+      "UPDATE product_reviews SET rating = ?, body = ?, status = 'published' WHERE id = ?",
+      rating,
+      clean,
+      existing.id,
+    );
+    audit(user.id, "product.review.update", "product_review", existing.id);
+    return existing.id;
+  }
+  const id = newId();
+  run(
+    `INSERT INTO product_reviews (id, product_id, user_id, rating, body, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'published', ?)`,
+    id,
+    productId,
+    user.id,
+    rating,
+    clean,
+    new Date().toISOString(),
+  );
+  audit(user.id, "product.review", "product_review", id);
+  return id;
 }
 
 export function saveFavourite(user: SessionUser, productId: string, listType: "favourite" | "wishlist"): void {
@@ -412,6 +477,128 @@ export function createOrder(user: SessionUser, productId: string, quantity: numb
   return { id, paymentStatus: "unpaid" };
 }
 
+export function addToCart(user: SessionUser, productId: string, quantity = 1): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  const product = get<{ seller_id: string; listing_status: string }>("SELECT seller_id, listing_status FROM products WHERE id = ?", productId);
+  if (!product || product.listing_status !== "published") throw new AppError(404, "Listing not found");
+  if (product.seller_id === user.id) throw new AppError(400, "You cannot buy your own listing");
+  const qty = Math.max(1, Math.min(20, Math.floor(quantity || 1)));
+  const stamp = new Date().toISOString();
+  const existing = get<{ id: string; quantity: number }>("SELECT id, quantity FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (existing) {
+    const next = Math.max(1, Math.min(20, existing.quantity + qty));
+    run("UPDATE cart_items SET quantity = ?, updated_at = ? WHERE id = ?", next, stamp, existing.id);
+    return existing.id;
+  }
+  const id = newId();
+  run(
+    "INSERT INTO cart_items (id, user_id, product_id, quantity, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    id,
+    user.id,
+    productId,
+    qty,
+    stamp,
+    stamp,
+  );
+  return id;
+}
+
+export function updateCartItem(user: SessionUser, productId: string, quantity: number): void {
+  ensureReady();
+  assertActive(user);
+  const item = get<{ id: string }>("SELECT id FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (!item) throw new AppError(404, "Cart item not found");
+  const qty = Math.floor(quantity);
+  if (qty <= 0) {
+    run("DELETE FROM cart_items WHERE id = ?", item.id);
+    return;
+  }
+  if (qty > 20) throw new AppError(400, "Quantity must be between 1 and 20");
+  run("UPDATE cart_items SET quantity = ?, updated_at = ? WHERE id = ?", qty, new Date().toISOString(), item.id);
+}
+
+export function removeFromCart(user: SessionUser, productId: string): void {
+  ensureReady();
+  assertActive(user);
+  const changed = run("DELETE FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (!changed) throw new AppError(404, "Cart item not found");
+}
+
+export function listCart(userId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT c.id, c.product_id, c.quantity, c.updated_at, p.title, p.slug, p.price_cents, p.seller_id, p.listing_status
+     FROM cart_items c JOIN products p ON p.id = c.product_id
+     WHERE c.user_id = ?
+     ORDER BY c.updated_at DESC`,
+    userId,
+  );
+}
+
+export function checkoutCart(
+  user: SessionUser,
+  fulfilment: "collection" | "delivery",
+  notes?: string,
+): { id: string; paymentStatus: "unpaid"; orderIds: string[] } {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  const items = all<{ product_id: string; quantity: number; seller_id: string; price_cents: number; title: string; listing_status: string }>(
+    `SELECT c.product_id, c.quantity, p.seller_id, p.price_cents, p.title, p.listing_status
+     FROM cart_items c JOIN products p ON p.id = c.product_id
+     WHERE c.user_id = ?`,
+    user.id,
+  );
+  if (!items.length) throw new AppError(400, "Your cart is empty");
+  for (const item of items) {
+    if (item.listing_status !== "published") throw new AppError(400, "A cart listing is no longer available");
+    if (item.seller_id === user.id) throw new AppError(400, "You cannot buy your own listing");
+  }
+  const bySeller = new Map<string, typeof items>();
+  for (const item of items) {
+    const group = bySeller.get(item.seller_id) || [];
+    group.push(item);
+    bySeller.set(item.seller_id, group);
+  }
+  const orderIds: string[] = [];
+  const stamp = new Date().toISOString();
+  transaction(() => {
+    for (const [sellerId, group] of bySeller) {
+      const id = newId();
+      const total = group.reduce((sum, item) => sum + item.price_cents * item.quantity, 0);
+      run(
+        "INSERT INTO marketplace_orders (id, buyer_id, seller_id, total_cents, order_status, payment_status, fulfilment, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'placed', 'unpaid', ?, ?, ?, ?)",
+        id,
+        user.id,
+        sellerId,
+        total,
+        fulfilment,
+        notes || null,
+        stamp,
+        stamp,
+      );
+      for (const item of group) {
+        run(
+          "INSERT INTO marketplace_order_items (id, order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?, ?)",
+          newId(),
+          id,
+          item.product_id,
+          item.quantity,
+          item.price_cents,
+        );
+      }
+      orderIds.push(id);
+      const titles = group.map((item) => item.title).join(", ");
+      notify(sellerId, "order", "New order request", `${titles} — payment is not confirmed`, `/marketplace/orders/${id}`);
+      audit(user.id, "order.create", "order", id, { cart: true, items: group.length });
+    }
+    run("DELETE FROM cart_items WHERE user_id = ?", user.id);
+  });
+  return { id: orderIds[0], paymentStatus: "unpaid", orderIds };
+}
+
 export function cancelUnpaidOrder(user: SessionUser, orderId: string): void {
   ensureReady();
   assertActive(user);
@@ -420,6 +607,28 @@ export function cancelUnpaidOrder(user: SessionUser, orderId: string): void {
   if (order.payment_status !== "unpaid" || order.order_status !== "placed") throw new AppError(400, "Only an unpaid placed order can be cancelled");
   run("UPDATE marketplace_orders SET order_status = 'cancelled', updated_at = ? WHERE id = ?", new Date().toISOString(), orderId);
   audit(user.id, "order.cancel", "order", orderId);
+}
+
+const SELLER_FULFILMENT_STATUSES = ["collection_ready", "shipped", "completed"] as const;
+export type SellerFulfilmentStatus = (typeof SELLER_FULFILMENT_STATUSES)[number];
+
+/** Seller may advance fulfilment only after payment_status is paid. */
+export function updateSellerFulfilmentStatus(user: SessionUser, orderId: string, status: SellerFulfilmentStatus): void {
+  ensureReady();
+  assertActive(user);
+  if (!SELLER_FULFILMENT_STATUSES.includes(status)) throw new AppError(400, "Choose collection ready, shipped, or completed");
+  const order = get<{ seller_id: string; payment_status: string; order_status: string }>(
+    "SELECT seller_id, payment_status, order_status FROM marketplace_orders WHERE id = ?",
+    orderId,
+  );
+  if (!order) throw new AppError(404, "Order not found");
+  if (order.seller_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the seller can update fulfilment");
+  if (order.payment_status !== "paid") throw new AppError(409, "Fulfilment updates are allowed only after payment is paid");
+  if (order.order_status === "cancelled" || order.order_status === "refunded" || order.order_status === "disputed") {
+    throw new AppError(409, "This order cannot change fulfilment status");
+  }
+  run("UPDATE marketplace_orders SET order_status = ?, updated_at = ? WHERE id = ?", status, new Date().toISOString(), orderId);
+  audit(user.id, "order.fulfilment", "order", orderId, { status });
 }
 
 export function refuseBrowserPayment(): never {

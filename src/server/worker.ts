@@ -1,4 +1,5 @@
 import { expireVacancies, pullActiveSources } from "./citydesk";
+import { expireDueSubscriptions, remindExpiringSubscriptions } from "./commercial";
 import { publishDueArticles } from "./editorial";
 import { run } from "./db";
 import { deliverOutbox } from "./mail";
@@ -20,6 +21,8 @@ export function processDueWork(): void {
   void deliverOutbox();
   processOverdueJourneys();
   releaseExpiredTicketHolds();
+  remindExpiringSubscriptions(7);
+  expireDueSubscriptions();
 }
 
 export function maybeProcessWork(): void {

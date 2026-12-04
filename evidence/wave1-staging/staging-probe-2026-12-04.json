@@ -1,0 +1,29 @@
+{
+  "probedAt": "2026-12-04T09:30:00+02:00",
+  "railwayCli": "5.75.0",
+  "projectId": "0ef0c480-c15e-41f3-8bc7-c9c0222070d8",
+  "stagingEnvironmentId": "b659510c-7cdd-4d72-8b9b-e140b06984c1",
+  "productionEnvironmentId": "37ace515-d637-4b3c-aed6-640aac8a9529",
+  "commands": [
+    "railway environment link staging",
+    "railway status --json",
+    "railway volume list --json",
+    "railway environment link production"
+  ],
+  "staging": {
+    "serviceInstances": [],
+    "volumeInstances": [],
+    "volumesListJson": { "volumes": [] },
+    "note": "Staging env exists but has no service instance and no volume. volume add cannot bind until a staging service instance exists. Production volume rustenburg-today-volume must not be attached."
+  },
+  "cliRelinkedTo": "production",
+  "ownerNext": [
+    "Create/deploy rustenburg-today service instance into staging (without cloning production volume)",
+    "railway environment link staging",
+    "railway volume add -m /data --json",
+    "Confirm volume name is NOT rustenburg-today-volume",
+    "Set DATA_DIR=/data SEED_DEMO=false SESSION_SECRET=<new> PAYMENT_PROVIDER=none",
+    "Deploy wave1 branch to staging only",
+    "railway environment link production"
+  ]
+}

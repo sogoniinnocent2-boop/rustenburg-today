@@ -266,11 +266,16 @@ export function Notice({ error, notice }: { error?: string; notice?: string }) {
   return null;
 }
 
-export function Empty({ locale }: { locale: string }) {
+export function Empty({ locale, createHref, createLabel }: { locale: string; createHref?: string; createLabel?: string }) {
   return (
     <div className="glass-card px-6 py-12 text-center">
       <p className="font-serif text-2xl text-forest dark:text-cloud">{t(locale, "empty")}</p>
       <p className="mt-2 text-muted">{t(locale, "empty.hint")}</p>
+      {createHref ? (
+        <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, createHref)}>
+          {createLabel || t(locale, "create")}
+        </Link>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import { HiddenLocale, button, control } from "@/components/chrome";
-import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction } from "@/server/actions";
+import { HiddenLocale, Money, button, control } from "@/components/chrome";
+import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction, planAction } from "@/server/actions";
 import { listPendingPosts } from "@/server/community";
 import { homepageBlocks, licencesDue, listSources, reviewQueue } from "@/server/citydesk";
 import { listAssets } from "@/server/media-library";
@@ -9,9 +9,22 @@ import { getMainEditorialStory, listEligibleMainEditorialArticles, listMainEdito
 import { ContentCms } from "@/components/content-cms";
 import { localePath } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
+import { listPlans } from "@/server/commercial";
 import { all } from "@/server/db";
+import { analyticsSnapshot, financeSnapshot, type FinanceSnapshot } from "@/server/finance";
+import {
+  getPayoutBankProfileSummary,
+  listOwedPayoutObligations,
+  listPayoutAuditHistory,
+  listRefundRequestedTickets,
+  paymentModeSources,
+  paymentProviderStatus,
+  payoutBalanceSummary,
+  reconcilePayoutObligation,
+} from "@/server/payments";
+import { currentUser } from "@/server/session";
 
-export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
+export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
 
 export const adminDeskLinks = [
   ["cms", "Content"],
@@ -23,6 +36,7 @@ export const adminDeskLinks = [
   ["topfive", "Top five"],
   ["media", "Photographs"],
   ["reports", "Community reports"],
+  ["finance", "Finance"],
   ["complaints", "Complaints"],
   ["jobs", "Vacancies"],
   ["ads", "Advertising rules"],
@@ -32,7 +46,7 @@ export const adminDeskLinks = [
   ["departments", "Departments"],
 ];
 
-export function CityAdmin({
+export async function CityAdmin({
   locale,
   active,
   query,
@@ -65,6 +79,7 @@ export function CityAdmin({
       {active === "topfive" ? <TopForm locale={locale} /> : null}
       {active === "media" ? <MediaDesk locale={locale} /> : null}
       {active === "reports" ? <ReporterQueue locale={locale} /> : null}
+      {active === "finance" ? await FinanceDesk({ locale }) : null}
       {active === "complaints" ? <ComplaintList /> : null}
       {active === "jobs" ? <VacancyForm locale={locale} /> : null}
       {active === "ads" ? <AdRules /> : null}
@@ -240,6 +255,368 @@ function ReporterQueue({ locale }: { locale: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function PayoutObligationsDesk({ locale, finance }: { locale: string; finance: FinanceSnapshot }) {
+  const owed = listOwedPayoutObligations(40);
+  const auditRows = listPayoutAuditHistory(12);
+  return (
+    <section className="glass-card space-y-3 p-4 text-sm">
+      <h2 className="font-serif text-2xl">Seller / organiser payouts owed</h2>
+      <p className="text-muted">
+        Honest obligation stubs after verified marketplace or ticket payment. Nothing here is auto-paid —
+        mark paid_offline only after an offline transfer. Count {finance.owedPayoutObligations.count} · net{" "}
+        <Money cents={finance.owedPayoutObligations.netCents} /> · gross{" "}
+        <Money cents={finance.owedPayoutObligations.grossCents} />. Paystack Transfer stays 501 until
+        PAYSTACK_TRANSFERS_ENABLED is authorised.
+      </p>
+      {owed.length ? (
+        <ul className="space-y-3">
+          {owed.map((row) => {
+            const bank = getPayoutBankProfileSummary(row.beneficiary_user_id);
+            const balance = payoutBalanceSummary(row.beneficiary_user_id);
+            const link = reconcilePayoutObligation(row.id);
+            return (
+            <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+              <p>
+                {row.reference_type} · {row.reference_id.slice(0, 8)}… · beneficiary {row.beneficiary_user_id.slice(0, 8)}…
+              </p>
+              <p>
+                Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net{" "}
+                <Money cents={row.net_cents} /> · {row.status}
+              </p>
+              <p className="text-muted">
+                Reconcile: {link.ok ? "OK" : "FAIL"} — {link.reason}
+              </p>
+              <p className="text-muted">
+                Beneficiary owed net <Money cents={balance.owedNetCents} /> · {balance.offlineEligibilityReason}
+              </p>
+              <p className="text-muted">
+                {bank
+                  ? `Bank on file: ${bank.bank_name} · ${bank.account_name} · ****${bank.account_last4}${bank.bank_code ? ` · code ${bank.bank_code}` : ""} · ${bank.kyc_status === "reviewed_offline" ? "reviewed offline" : "unverified"} — offline EFT only; no Paystack Transfer`
+                  : "No payout bank profile on file for this beneficiary — collect details before offline EFT"}
+              </p>
+              {bank && bank.kyc_status !== "reviewed_offline" ? (
+                <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="intent" value="payout_bank_review" />
+                  <input type="hidden" name="return" value="/admin/finance" />
+                  <input type="hidden" name="userId" value={row.beneficiary_user_id} />
+                  <input name="notes" placeholder="Bank review note (required)" required className={control} />
+                  <button className={button}>Mark bank reviewed offline</button>
+                </form>
+              ) : null}
+              <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="intent" value="payout_offline" />
+                <input type="hidden" name="return" value="/admin/finance" />
+                <input type="hidden" name="id" value={row.id} />
+                <input name="notes" placeholder="Audit note (required)" required className={control} />
+                <button className={button}>Mark paid offline</button>
+              </form>
+            </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p>0 owed payout obligations.</p>
+      )}
+      <div className="border-t border-black/5 pt-3 dark:border-white/10">
+        <p className="font-semibold">Recent payout audit</p>
+        {auditRows.length ? (
+          <ul className="mt-2 space-y-1 text-xs text-muted">
+            {auditRows.map((row) => (
+              <li key={row.id}>
+                {row.created_at.slice(0, 19).replace("T", " ")} · {row.action} · {row.resource_id.slice(0, 8)}…
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-1 text-muted">No payout audit rows yet.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TicketRefundsDesk({ locale }: { locale: string }) {
+  const rows = listRefundRequestedTickets(40);
+  return (
+    <section className="glass-card space-y-3 p-4 text-sm">
+      <h2 className="font-serif text-2xl">Ticket refunds requested</h2>
+      <p className="text-muted">
+        Buyer tickets in refund_requested. Mark processed offline after the bank/provider refund — links into payments.requestRefund
+        then markRefundProcessed. Multi-seat orders may refund a proportional share only (PARTIAL until a provider refund API exists).
+      </p>
+      {rows.length ? (
+        <ul className="space-y-3">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+              <p>
+                {row.event_title} · code {row.code} · order {row.order_id.slice(0, 8)}… · qty {row.quantity} ·{" "}
+                <Money cents={row.amount_cents} />
+              </p>
+              <form action={planAction} className="mt-2 flex flex-wrap items-end gap-2">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="intent" value="ticket_refund_offline" />
+                <input type="hidden" name="return" value="/admin/finance" />
+                <input type="hidden" name="code" value={row.code} />
+                <input name="notes" placeholder="Audit note (required)" required className={control} />
+                <button className={button}>Mark refund processed offline</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>0 refund-requested tickets.</p>
+      )}
+    </section>
+  );
+}
+
+async function FinanceDesk({ locale }: { locale: string }) {
+  const user = await currentUser();
+  if (!user) return <p className="text-sm">Sign in required.</p>;
+  let finance;
+  let analytics;
+  try {
+    finance = financeSnapshot(user);
+    analytics = analyticsSnapshot(user);
+  } catch {
+    return <p className="text-sm" role="alert">Finance aggregates need admin.access.</p>;
+  }
+  const plans = listPlans("all");
+  const provider = paymentProviderStatus();
+  const modes = paymentModeSources();
+  return (
+    <div className="space-y-6">
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Payment provider</h2>
+        <p>
+          Provider: {provider.provider} · checkout {provider.enabled ? "enabled" : "disabled"} · effective mode:{" "}
+          {modes.effective}
+        </p>
+        <p className="text-muted">
+          Secret key: {provider.secretKeyConfigured ? "set" : "missing"} · public key:{" "}
+          {provider.publicKeyConfigured ? "set" : "missing"} · webhook signing secret (whsec_):{" "}
+          {provider.webhookSigningSecretConfigured ? "set" : "missing"}
+        </p>
+        <p className="text-muted">
+          Mode sources — env PAYMENT_MODE: {modes.env || "unset"} · desk setting: {modes.desk}
+          {modes.envOverridesDesk ? " · env overrides desk" : ""}
+        </p>
+        <p className="text-muted">{provider.reason}</p>
+        <p className="text-muted">
+          Credentials come from environment variables (values never shown here). This form only flips the desk payment_mode
+          setting; when PAYMENT_MODE is set on Railway it wins. Live charges need type LIVE confirmation — sandbox is the
+          safe staging choice.
+        </p>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="payment_mode" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <label className="grid gap-1">
+            <span>desk payment_mode {modes.envOverridesDesk ? "(overridden by env until PAYMENT_MODE is cleared)" : ""}</span>
+            <select name="payment_mode" className={control} defaultValue={modes.desk} disabled={modes.envOverridesDesk}>
+              <option value="disabled">disabled</option>
+              <option value="sandbox">sandbox</option>
+              <option value="live">live</option>
+            </select>
+          </label>
+          <label className="grid gap-1">
+            <span>Type LIVE only when enabling live mode</span>
+            <input name="confirmLive" className={control} placeholder="leave blank for disabled/sandbox" autoComplete="off" />
+          </label>
+          <button className={button}>Update payment_mode</button>
+        </form>
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Verified payments</h2>
+        <p className="text-muted">Real aggregates from the payments table only. Zeros mean none are on file.</p>
+        {finance.verifiedPayments.length ? (
+          finance.verifiedPayments.map((line) => (
+            <p key={line.reference_type}>
+              {line.reference_type}: {line.payments} verified · <Money cents={line.cents} />
+            </p>
+          ))
+        ) : (
+          <p>0 verified payments.</p>
+        )}
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Refunds</h2>
+        <p>
+          Requested: {finance.refunds.requested.count} · <Money cents={finance.refunds.requested.cents} />
+        </p>
+        <p>
+          Processed: {finance.refunds.processed.count} · <Money cents={finance.refunds.processed.cents} />
+        </p>
+      </section>
+      <TicketRefundsDesk locale={locale} />
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Subscriptions by audience / status</h2>
+        {finance.subscriptionsByAudienceStatus.length ? (
+          finance.subscriptionsByAudienceStatus.map((row) => (
+            <p key={`${row.audience}-${row.status}`}>
+              {row.audience} · {row.status}: {row.count}
+            </p>
+          ))
+        ) : (
+          <p>0 subscriptions.</p>
+        )}
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Unpaid</h2>
+        <p>Marketplace orders unpaid: {finance.unpaidOrders}</p>
+        <p>Ticket orders unpaid: {finance.unpaidTicketOrders}</p>
+        <p>Abandoned marketplace orders (&gt;24h unpaid): {finance.abandonedOrders}</p>
+        <p>Abandoned ticket holds (&gt;15m unpaid or released): {finance.abandonedTicketHolds}</p>
+        <p>Subscriptions expiring within 7 days: {finance.expiringSubscriptions.length}</p>
+      </section>
+      <PayoutObligationsDesk locale={locale} finance={finance} />
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Commission and fees</h2>
+        <p>
+          marketplace_commission_bps: {finance.marketplaceCommissionBps}
+        </p>
+        <p>
+          ticket_service_fee_bps: {finance.ticketServiceFeeBps}
+        </p>
+        <p className="text-muted">{finance.marketplaceCommissionNote}</p>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="fees" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <label className="grid gap-1">
+            <span>marketplace_commission_bps</span>
+            <input
+              name="marketplace_commission_bps"
+              required
+              inputMode="numeric"
+              pattern="\d+"
+              defaultValue={String(finance.marketplaceCommissionBps)}
+              className={control}
+            />
+          </label>
+          <label className="grid gap-1">
+            <span>ticket_service_fee_bps</span>
+            <input
+              name="ticket_service_fee_bps"
+              required
+              inputMode="numeric"
+              pattern="\d+"
+              defaultValue={String(finance.ticketServiceFeeBps)}
+              className={control}
+            />
+          </label>
+          <button className={button}>Save fee settings</button>
+        </form>
+      </section>
+      <section className="glass-card space-y-3 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Package management</h2>
+        <p className="text-muted">Set listed prices and upsert plan packages with entitlements JSON. Requires admin.access.</p>
+        <div className="rounded-2xl border border-black/5 p-3 dark:border-white/10">
+          <p className="font-semibold">Live subscription counts by plan</p>
+          {finance.subscriptionsByPlan.length ? (
+            <ul className="mt-2 space-y-1">
+              {finance.subscriptionsByPlan.map((row) => (
+                <li key={`${row.plan_code}-${row.status}`}>
+                  {row.plan_code} · {row.name} · {row.audience} · {row.status}: {row.count}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-muted">0 active, unpaid, or preview subscriptions.</p>
+          )}
+        </div>
+        <form action={planAction} className="grid max-w-xl gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="price" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <select name="plan" className={control}>
+            {plans.map((plan) => (
+              <option key={plan.code} value={plan.code}>
+                {plan.name} ({plan.audience}) · {plan.price_cents}c
+              </option>
+            ))}
+          </select>
+          <input name="cents" required placeholder="New monthly price in cents" className={control} />
+          <button className={button}>Update listed price</button>
+        </form>
+        <form action={planAction} className="grid max-w-xl gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="upsert" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <input name="plan" required placeholder="Plan code" className={control} />
+          <input name="name" required placeholder="Plan name" className={control} />
+          <select name="audience" className={control} defaultValue="business">
+            <option value="personal">Personal</option>
+            <option value="business">Business</option>
+            <option value="school">School</option>
+          </select>
+          <input name="rank" required type="number" min={0} max={100} placeholder="Rank" className={control} />
+          <input name="cents" required placeholder="Monthly price in cents" className={control} />
+          <input name="annualCents" placeholder="Annual price in cents (optional)" className={control} />
+          <textarea name="summary" required placeholder="Summary" className={control} rows={3} />
+          <textarea
+            name="entitlements"
+            className={control}
+            rows={3}
+            placeholder='Entitlements JSON e.g. {"quotes":true,"feature_property":true,"family_slots":3}'
+            defaultValue="{}"
+          />
+          <button className={button}>Upsert plan package</button>
+        </form>
+        <form action={planAction} className="grid max-w-xl gap-2 border-t border-black/5 pt-3 dark:border-white/10">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="entitlements" />
+          <input type="hidden" name="return" value="/admin/finance" />
+          <select name="plan" className={control}>
+            {plans.map((plan) => (
+              <option key={`ent-${plan.code}`} value={plan.code}>
+                {plan.name} ({plan.audience})
+              </option>
+            ))}
+          </select>
+          <textarea
+            name="entitlements"
+            required
+            className={control}
+            rows={3}
+            placeholder='{"quotes":true,"feature_deal":true,"feature_property":true}'
+          />
+          <button className={button}>Replace plan entitlements</button>
+        </form>
+        <ul className="space-y-1 text-xs text-muted">
+          {plans.map((plan) => (
+            <li key={`pkg-${plan.code}`}>
+              <strong>{plan.code}</strong> · rank {plan.rank} · {plan.price_cents}c · {plan.entitlements_json}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Analytics events</h2>
+        {!analytics.available ? (
+          <p>analytics_events table is not present.</p>
+        ) : (
+          <>
+            <p>page_view style · last 7 days: {analytics.pageViews7Days} · last 30 days: {analytics.pageViews30Days}</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <p className="font-semibold">Last 7 days by event_name</p>
+                {analytics.last7Days.length ? analytics.last7Days.map((row) => <p key={`7-${row.event_name}`}>{row.event_name}: {row.count}</p>) : <p>0</p>}
+              </div>
+              <div>
+                <p className="font-semibold">Last 30 days by event_name</p>
+                {analytics.last30Days.length ? analytics.last30Days.map((row) => <p key={`30-${row.event_name}`}>{row.event_name}: {row.count}</p>) : <p>0</p>}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

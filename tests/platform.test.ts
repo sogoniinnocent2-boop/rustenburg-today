@@ -21,16 +21,18 @@ import { useTestDatabase } from "../src/server/init";
 import { deliverOutbox } from "../src/server/mail";
 import { addEpisode, createPodcast, createTalentContest, createVideo, enterTalentContest, moderateVideo, submitMusic, upsertTalent } from "../src/server/media";
 import { applyPaymentWebhook } from "../src/server/payments";
-import { addOrganisationStaff, addTicketType, createGroup, createOrganisation, createTicketOrder, issueComplimentary, joinGroup, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
+import { listNotifications } from "../src/server/alerts";
+import { addOrganisationStaff, addTicketType, createGroup, createJobAlert, createOrganisation, createPromoCode, createTicketOrder, disableJobAlert, issueComplimentary, joinGroup, listJobAlerts, organiserEventReport, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
 import { addNewsSource, classifyHttp, confirmVacancy, homeEdition, parseFeed, radioState, reviewNewsItem, saveRadioLicence, scheduleTopFive, setSourceStatus, setStationAir, storeFeedItems, topFive, verifyEmployerIdentity } from "../src/server/citydesk";
 import { approvedHero, decideAsset, placeAsset, registerAsset } from "../src/server/media-library";
 import { saveUploadBytes } from "../src/server/uploads";
 import { SLIDE_MS } from "../src/components/top-five";
 import { acceptInvite, addEmergencyContact, createHousehold, decideEmergencyAccess, discloseEmergencyAccess, disputeGuardianship, enableChildLocation, grantAccess, inviteAdult, latestPoint, listAllPoints, markFound, openMissingIncident, processOverdueJourneys, raiseSos, recordPoint, registerDependant, requestEmergencyAccess, reviewGuardianship, revokeGrant, startJourney, startSharing } from "../src/server/safetrack";
 import { followStory, followTopic } from "../src/server/alerts";
-import { listNotifications } from "../src/server/alerts";
+import { subscribe } from "../src/server/commercial";
 import { grantRole } from "../src/server/permissions";
 import { searchPlatform, searchSuggest } from "../src/server/search";
+import { putSetting } from "../src/server/store";
 
 let writer: SessionUser;
 let editor: SessionUser;
@@ -416,9 +418,98 @@ test("roles, geography, tickets, groups and property requests", () => {
   assert.equal(releaseExpiredTicketHolds() >= 1, true);
   assert.equal(createTicketOrder(buyer, holdType, 1).amountCents, 1000);
 
+  const promoEvent = createEvent(seller, { title: "Promo night", description: "A third test event used only by the automated suite.", category: "music", start: "2026-12-14T18:00:00.000Z" });
+  publishEvent(admin, promoEvent.id);
+  const promoTicket = addTicketType(seller, promoEvent.id, { name: "Door", priceCents: 10000, capacity: 10 });
+  createPromoCode(seller, promoEvent.id, { code: "SAVE20", percentOff: 20, maxUses: 2 });
+  const discounted = createTicketOrder(buyer, promoTicket, 1, "save20");
+  assert.equal(discounted.amountCents, 8000);
+  assert.equal(get<{ used_count: number }>("SELECT used_count FROM event_promo_codes WHERE event_id = ? AND code = 'SAVE20'", promoEvent.id)?.used_count, 1);
+  createPromoCode(seller, promoEvent.id, { code: "EXPIRED", percentOff: 50, endsAt: "2000-01-01T00:00:00.000Z" });
+  assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "EXPIRED"), /expired/i);
+  createPromoCode(seller, promoEvent.id, { code: "ONCE", percentOff: 10, maxUses: 1 });
+  assert.equal(createTicketOrder(resident, promoTicket, 1, "ONCE").amountCents, 9000);
+  assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "ONCE"), /use limit|no longer available/i);
+
+  const groupTicket = addTicketType(seller, promoEvent.id, { name: "Group", priceCents: 2000, capacity: 20 });
+  assert.throws(
+    () => createTicketOrder(buyer, groupTicket, 9),
+    /Group bookings are limited to 8 tickets/i,
+  );
+  const groupOrder = createTicketOrder(buyer, groupTicket, 3, undefined, "Family table");
+  assert.equal(groupOrder.amountCents, 6000);
+  assert.equal(
+    get<{ group_name: string | null; quantity: number }>("SELECT group_name, quantity FROM ticket_orders WHERE id = ?", groupOrder.id)?.group_name,
+    "Family table",
+  );
+  assert.equal(
+    get<{ quantity: number }>("SELECT quantity FROM ticket_orders WHERE id = ?", groupOrder.id)?.quantity,
+    3,
+  );
+
+  const earlyBird = addTicketType(seller, promoEvent.id, {
+    name: "Early bird",
+    priceCents: 5000,
+    capacity: 10,
+    salesStart: "2099-01-01T00:00",
+    salesEnd: "2099-12-31T23:59",
+  });
+  assert.equal(
+    get<{ sales_start: string | null }>("SELECT sales_start FROM event_tickets WHERE id = ?", earlyBird)?.sales_start,
+    "2099-01-01T00:00:00.000Z",
+  );
+  assert.throws(() => createTicketOrder(buyer, earlyBird, 1), /have not opened yet/i);
+  const closedBird = addTicketType(seller, promoEvent.id, {
+    name: "Closed bird",
+    priceCents: 4000,
+    capacity: 10,
+    salesStart: "2000-01-01T00:00",
+    salesEnd: "2000-06-01T00:00",
+  });
+  assert.throws(() => createTicketOrder(buyer, closedBird, 1), /have closed/i);
+  const openBird = addTicketType(seller, promoEvent.id, {
+    name: "Open window",
+    priceCents: 3500,
+    capacity: 10,
+    salesStart: "2000-01-01T00:00",
+    salesEnd: "2099-12-31T23:59",
+  });
+  assert.equal(createTicketOrder(buyer, openBird, 1).amountCents, 3500);
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0029_edu_certs_ticket_sales"));
+
+  const report = organiserEventReport(seller, event.id);
+  assert.equal(report.eventId, event.id);
+  assert.ok(report.soldPaid >= 2);
+  assert.ok(report.checkedIn >= 2);
+  assert.ok(report.grossPaidCents >= 15000);
+  assert.ok(report.ticketTypes.some((row) => row.ticketType === "General" && row.soldPaid >= 1 && row.checkedIn >= 1));
+  assert.throws(() => organiserEventReport(buyer, event.id), /organiser/i);
+
+  const alertId = createJobAlert(resident, "mining safety");
+  assert.ok(alertId);
+  assert.equal(listJobAlerts(resident.id).some((row) => row.query === "mining safety"), true);
+  assert.throws(() => createJobAlert(resident, "x"), /search phrase|keywords/i);
+  const matchJob = createJob(admin, {
+    title: "Underground mining safety officer",
+    description: "A published vacancy used only to prove keyword alert delivery.",
+    jobType: "full-time",
+  });
+  publishJob(admin, matchJob);
+  assert.ok(listNotifications(resident.id).some((row) => /Job match/i.test(String(row.title)) && /mining safety/i.test(String(row.body))));
+  disableJobAlert(resident, alertId);
+  assert.equal(listJobAlerts(resident.id).find((row) => row.id === alertId)?.enabled, 0);
+
   const groupId = createGroup(resident, { name: "Test neighbours", description: "A test group for the automated suite." });
   joinGroup(buyer, groupId);
   assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM group_members WHERE group_id = ?", groupId)?.count, 2);
+  const minor = account("group-minor", "2012-06-01", true);
+  assert.equal(minor.isMinor, true);
+  assert.throws(
+    () => createGroup(minor, { name: "Minor study circle", description: "Should be blocked for under-18 accounts." }),
+    /under 18|cannot create/i,
+  );
+  joinGroup(minor, groupId);
+  assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM group_members WHERE group_id = ?", groupId)?.count, 3);
   const propertyId = createRecord(seller, "property", { title: "Test room", listing_type: "room", property_type: "room", description: "A test room, not a real letting.", price_cents: "500.00" });
   publishRecord(admin, "property", propertyId);
   const viewing = requestViewing(buyer, propertyId, "2026-12-03T10:00", "Test viewing");
@@ -502,10 +593,14 @@ test("news desk, vacancies, radio and advertising limits", () => {
 });
 
 test("safetrack consent, sos honesty and emergency access", () => {
+  putSetting("payment_mode", "disabled");
+  subscribe(resident, "personal_family");
   const home = createHousehold(resident, "Test household");
   const invite = inviteAdult(resident, home, buyer.email);
   acceptInvite(buyer, invite);
   assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM st_grants WHERE subject_user_id = ?", buyer.id)?.count, 0);
+  putSetting("payment_mode", "disabled");
+  subscribe(writer, "personal_family");
   assert.throws(() => inviteAdult(buyer, createHousehold(writer, "Second household"), resident.email), /not an active member/);
 
   const session = startSharing(resident);
@@ -611,6 +706,24 @@ test("saved titles, topic alerts, translations, closing dates and account closur
   const closing = listJobs({ withinDays: 14 });
   assert.equal(closing.some((item) => item.id === near), true);
   assert.equal(closing.some((item) => item.id === far), false);
+  const volunteer = createJob(seller, {
+    title: "Community garden volunteer",
+    description: "A real volunteer opportunity used only inside the automated test.",
+    jobType: "casual",
+    jobKind: "volunteer",
+  });
+  const bursary = createJob(seller, {
+    title: "Local study bursary",
+    description: "A real bursary listing used only inside the automated test.",
+    jobType: "graduate",
+    jobKind: "bursary",
+  });
+  publishJob(admin, volunteer);
+  publishJob(admin, bursary);
+  assert.equal(listJobs({ kind: "volunteer" }).some((item) => item.id === volunteer && item.job_kind === "volunteer"), true);
+  assert.equal(listJobs({ kind: "volunteer" }).some((item) => item.id === bursary), false);
+  assert.equal(listJobs({ kind: "bursary" }).some((item) => item.id === bursary && item.job_kind === "bursary"), true);
+  assert.equal(listJobs({ kind: "learnership" }).some((item) => item.id === near), true);
   const feed = briefingRss("http://localhost:3000");
   assert.match(feed, /<rss version="2.0">/);
   assert.match(feed, new RegExp(title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));

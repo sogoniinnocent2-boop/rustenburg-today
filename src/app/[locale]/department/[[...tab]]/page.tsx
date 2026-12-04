@@ -266,7 +266,10 @@ function JobsDeskForm({ locale }: { locale: string }) {
       <Field label={t(locale, "title")}><input name="title" required className={control} /></Field>
       <Field label={t(locale, "description")}><textarea name="description" required className={control} /></Field>
       <Field label={t(locale, "category")}>
-        <select name="jobType" className={control}>{["full-time", "part-time", "temporary", "casual", "internship", "learnership", "government", "youth"].map((type) => <option key={type}>{type}</option>)}</select>
+        <select name="jobType" className={control}>{["full-time", "part-time", "temporary", "casual", "internship", "learnership", "government", "youth", "volunteer"].map((type) => <option key={type}>{type}</option>)}</select>
+      </Field>
+      <Field label="Opportunity kind">
+        <select name="jobKind" className={control}>{["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"].map((kind) => <option key={kind} value={kind}>{kind}</option>)}</select>
       </Field>
       <Field label="Closing date"><input name="closing" type="date" className={control} /></Field>
       <button className={button}>Publish on Jobs</button>

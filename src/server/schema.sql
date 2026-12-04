@@ -805,6 +805,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   title TEXT NOT NULL,
   description TEXT NOT NULL,
   job_type TEXT NOT NULL,
+  job_kind TEXT NOT NULL DEFAULT 'job',
   salary_min_cents INTEGER,
   salary_max_cents INTEGER,
   currency TEXT NOT NULL DEFAULT 'ZAR',
@@ -999,6 +1000,7 @@ CREATE TABLE IF NOT EXISTS properties (
   bathrooms INTEGER,
   status TEXT NOT NULL DEFAULT 'pending',
   verification_status TEXT NOT NULL DEFAULT 'unverified',
+  featured INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   deleted_at TEXT

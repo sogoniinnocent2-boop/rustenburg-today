@@ -106,6 +106,21 @@ function applyMigrations(db: DatabaseSync): void {
   applyArticleLocation(db);
   applyNewsDisplay(db);
   applyEliteLearnersLicenceBrand(db);
+  applyPlatformCompletion(db);
+  applyEducationBookings(db);
+  applyPromoAndSubscriptionInterval(db);
+  applyJobAlerts(db);
+  applyPropertyFeatured(db);
+  applyHomeworkAndGroupBooking(db);
+  applyEducationCertificatesAndTicketSalesWindows(db);
+  applySubscriptionPeriodAndJobKind(db);
+  applyRenewalReminder(db);
+  applyPayoutObligations(db);
+  applyCodingChallengeQuestions(db);
+  applyPayoutBankProfiles(db);
+  applyPayoutBankKycStatus(db);
+  applyPayoutTransferColumns(db);
+  applyPayoutTransferRecipient(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -144,6 +159,459 @@ function applyEliteLearnersLicenceBrand(db: DatabaseSync): void {
   // Questions stay on track 'k53'; attempts are untouched. No deletes.
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
     "0022_elite_learners_licence_brand",
+    new Date().toISOString(),
+  );
+}
+
+/** Platform completion: personal/school plans, cart, education hub. Additive only. */
+function applyPlatformCompletion(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0023_platform_completion")) return;
+
+  addColumn(db, "commercial_plans", "audience", "TEXT NOT NULL DEFAULT 'business'");
+  addColumn(db, "commercial_plans", "annual_price_cents", "INTEGER");
+  addColumn(db, "commercial_plans", "entitlements_json", "TEXT NOT NULL DEFAULT '{}'");
+  addColumn(db, "commercial_plans", "billing_interval", "TEXT NOT NULL DEFAULT 'monthly'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cart_items (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      product_id TEXT NOT NULL REFERENCES products(id),
+      quantity INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, product_id)
+    );
+    CREATE TABLE IF NOT EXISTS schools (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL,
+      contact_email TEXT,
+      location_id TEXT,
+      verification_status TEXT NOT NULL DEFAULT 'unverified',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS education_challenges (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      cadence TEXT NOT NULL,
+      grade_band TEXT,
+      prompt TEXT NOT NULL,
+      answer_key TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'published',
+      starts_at TEXT,
+      ends_at TEXT,
+      created_by TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS education_challenge_attempts (
+      id TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL REFERENCES education_challenges(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      answer TEXT NOT NULL,
+      correct INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS education_game_scores (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      game TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      detail_json TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  const stamp = new Date().toISOString();
+  const insertPlan = db.prepare(
+    `INSERT OR IGNORE INTO commercial_plans
+      (code, name, rank, price_cents, summary, active, audience, annual_price_cents, entitlements_json, billing_interval)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'monthly')`,
+  );
+
+  const personal: Array<[string, string, number, number, string, string, number | null, string]> = [
+    ["personal_free", "Community Free", 0, 0, "News, notices, community posts, core lessons, Elite Learner's Licence Practice and education games stay free for residents.", "personal", null, "{}"],
+    ["personal_plus", "Rustenburg Plus", 1, 2900, "Personal alerts and saved-city extras on top of free community access.", "personal", 29000, JSON.stringify({ advanced_alerts: true })],
+    ["personal_family", "Family", 2, 5900, "Family-oriented personal plan with shared learner slots for the household.", "personal", 59000, JSON.stringify({ advanced_alerts: true, family_slots: 3 })],
+    ["personal_premium", "Premium", 3, 7900, "Full personal package with alerts and extra family slots.", "personal", 79000, JSON.stringify({ advanced_alerts: true, family_slots: 5 })],
+  ];
+  for (const plan of personal) insertPlan.run(...plan);
+
+  const school: Array<[string, string, number, number, string, string, number | null, string]> = [
+    ["school_public", "Public learning access", 0, 0, "Published challenges and public education games stay free for schools and learners.", "school", null, "{}"],
+    ["school_starter", "School Starter", 1, 19900, "School profile tools and classroom challenge posting.", "school", 199000, JSON.stringify({ advanced_alerts: true })],
+    ["school_growth", "School Growth", 2, 49900, "Starter school tools plus wider classroom coordination.", "school", 499000, JSON.stringify({ advanced_alerts: true, quotes: true })],
+    ["school_professional", "School Professional", 3, 99900, "Full school package for larger campuses.", "school", 999000, JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+    ["school_network", "School Network", 4, 0, "Enterprise-style school network. Checkout stays closed until an administrator sets a price.", "school", null, JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+  ];
+  for (const plan of school) insertPlan.run(...plan);
+
+  db.prepare("UPDATE commercial_plans SET price_cents = 9900 WHERE code = 'starter'").run();
+  db.prepare("UPDATE commercial_plans SET price_cents = 24900 WHERE code = 'growth'").run();
+  db.prepare("UPDATE commercial_plans SET price_cents = 49900 WHERE code = 'professional'").run();
+  db.prepare("UPDATE commercial_plans SET name = 'Free Business Profile' WHERE code = 'free'").run();
+
+  const entitlements: Array<[string, string, string]> = [
+    ["free", "business", "{}"],
+    ["starter", "business", JSON.stringify({ quotes: true })],
+    ["growth", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["professional", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["business_plus", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["enterprise", "business", JSON.stringify({ quotes: true, feature_deal: true, feature_property: true, advanced_alerts: true })],
+    ["personal_free", "personal", "{}"],
+    ["personal_plus", "personal", JSON.stringify({ advanced_alerts: true })],
+    ["personal_family", "personal", JSON.stringify({ advanced_alerts: true, family_slots: 3 })],
+    ["personal_premium", "personal", JSON.stringify({ advanced_alerts: true, family_slots: 5 })],
+    ["school_public", "school", "{}"],
+    ["school_starter", "school", JSON.stringify({ advanced_alerts: true })],
+    ["school_growth", "school", JSON.stringify({ advanced_alerts: true, quotes: true })],
+    ["school_professional", "school", JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+    ["school_network", "school", JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+  ];
+  const setEntitlements = db.prepare("UPDATE commercial_plans SET entitlements_json = ?, audience = ? WHERE code = ?");
+  for (const [code, audience, json] of entitlements) setEntitlements.run(json, audience, code);
+
+  const challenges: Array<[string, string, string, string, string, string, string]> = [
+    ["challenge-math-add", "Rustenburg maths warm-up", "math", "daily", "grade 4-6", "What is 24 + 18?", "42"],
+    ["challenge-spell-rustenburg", "Local spelling check", "spelling", "weekly", "grade 5-7", "Spell the name of this city correctly (one word): the platinum city near the Magaliesberg.", "rustenburg"],
+    ["challenge-geo-nw", "North West geography", "geography", "weekly", "grade 6-9", "Rustenburg is in which South African province?", "north west"],
+  ];
+  const insertChallenge = db.prepare(
+    `INSERT OR IGNORE INTO education_challenges
+      (id, title, subject, cadence, grade_band, prompt, answer_key, status, starts_at, ends_at, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', NULL, NULL, NULL, ?)`,
+  );
+  for (const row of challenges) insertChallenge.run(...row, stamp);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0023_platform_completion", stamp);
+}
+
+/** Education bookings, school announcements, extra spelling prompts. Additive only. */
+function applyEducationBookings(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0024_education_bookings")) return;
+
+  addColumn(db, "schools", "announcement", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS tutor_booking_requests (
+      id TEXT PRIMARY KEY,
+      tutor_user_id TEXT NOT NULL REFERENCES users(id),
+      requester_id TEXT NOT NULL REFERENCES users(id),
+      subject TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  const stamp = new Date().toISOString();
+  const insertQuestion = db.prepare(
+    "INSERT OR IGNORE INTO practice_questions (id, track, position, prompt, options_json, correct_index, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const spelling: Array<[string, string, number, string, string, number, string]> = [
+    ["spell-necessary", "spelling", 3, "Which spelling is correct?", JSON.stringify(["necessary", "neccessary", "necesary"]), 0, "A spelling check, not an official exam."],
+    ["spell-platinum", "spelling", 4, "Which spelling matches the metal linked to Rustenburg mining?", JSON.stringify(["platinum", "platnium", "platimum"]), 0, "Local vocabulary practice, not an official exam."],
+    ["spell-separate", "spelling", 5, "Which spelling is correct?", JSON.stringify(["separate", "seperate", "seperete"]), 0, "A spelling check, not an official exam."],
+  ];
+  for (const row of spelling) insertQuestion.run(...row);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0024_education_bookings", stamp);
+}
+
+/** Ticket promo codes and subscription billing interval. Additive only. */
+function applyPromoAndSubscriptionInterval(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0025_promo_annual_billing")) return;
+
+  addColumn(db, "business_subscriptions", "billing_interval", "TEXT NOT NULL DEFAULT 'monthly'");
+  addColumn(db, "ticket_orders", "promo_code_id", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS event_promo_codes (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      code TEXT NOT NULL,
+      percent_off INTEGER,
+      amount_off_cents INTEGER,
+      max_uses INTEGER,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      starts_at TEXT,
+      ends_at TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      UNIQUE(event_id, code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_event_promo_codes_event ON event_promo_codes(event_id, active);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0025_promo_annual_billing", new Date().toISOString());
+}
+
+/** Job alerts for vacancy keyword watches. Additive only; no-op when schema already created the table. */
+function applyJobAlerts(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0026_job_alerts")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS job_alerts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      keywords TEXT NOT NULL,
+      location_id TEXT REFERENCES locations(id),
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_job_alerts_user ON job_alerts(user_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0026_job_alerts", new Date().toISOString());
+}
+
+/** Featured property listings. Additive only; no-op when column already exists. */
+function applyPropertyFeatured(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0027_property_featured")) return;
+  addColumn(db, "properties", "featured", "INTEGER NOT NULL DEFAULT 0");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_properties_featured ON properties(featured, status, updated_at)");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0027_property_featured", new Date().toISOString());
+}
+
+/** School homework tables and optional ticket group name. Additive only. */
+function applyHomeworkAndGroupBooking(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0028_homework_group_booking")) return;
+
+  addColumn(db, "ticket_orders", "group_name", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS school_homework (
+      id TEXT PRIMARY KEY,
+      school_id TEXT NOT NULL REFERENCES schools(id),
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      due_at TEXT,
+      body TEXT NOT NULL,
+      created_by TEXT NOT NULL REFERENCES users(id),
+      status TEXT NOT NULL DEFAULT 'draft',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_school_homework_school ON school_homework(school_id, status, created_at);
+    CREATE TABLE IF NOT EXISTS school_homework_submissions (
+      id TEXT PRIMARY KEY,
+      homework_id TEXT NOT NULL REFERENCES school_homework(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      answer TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'submitted',
+      score INTEGER,
+      created_at TEXT NOT NULL,
+      UNIQUE(homework_id, user_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_school_homework_submissions_hw ON school_homework_submissions(homework_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0028_homework_group_booking", new Date().toISOString());
+}
+
+/** Education challenge certificates and early-bird ticket sales windows. Additive only. */
+function applyEducationCertificatesAndTicketSalesWindows(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0029_edu_certs_ticket_sales")) return;
+
+  addColumn(db, "event_tickets", "sales_start", "TEXT");
+  addColumn(db, "event_tickets", "sales_end", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS education_certificates (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      challenge_id TEXT NOT NULL REFERENCES education_challenges(id),
+      code TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, challenge_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_education_certificates_user ON education_certificates(user_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0029_edu_certs_ticket_sales",
+    new Date().toISOString(),
+  );
+}
+
+/** Subscription period ends and opportunity kinds on jobs. Additive only. */
+function applySubscriptionPeriodAndJobKind(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0030_subscriptions_jobs_kinds") || applied.has("0030_subscription_period_job_kind")) return;
+
+  addColumn(db, "business_subscriptions", "period_end", "TEXT");
+  addColumn(db, "jobs", "job_kind", "TEXT NOT NULL DEFAULT 'job'");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_business_subscriptions_period_end ON business_subscriptions(status, period_end)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_jobs_job_kind ON jobs(job_kind, status)");
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0030_subscriptions_jobs_kinds",
+    new Date().toISOString(),
+  );
+}
+
+/** One-shot renewal reminder flag on subscriptions. community_groups already ships in 0003_platform. */
+function applyRenewalReminder(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0031_renewal_reminder")) return;
+
+  addColumn(db, "business_subscriptions", "renewal_notified_at", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_business_subscriptions_renewal ON business_subscriptions(status, period_end, renewal_notified_at)");
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0031_renewal_reminder",
+    new Date().toISOString(),
+  );
+}
+
+/** Honest seller/organiser payout obligation ledger. Status stays owed until an admin marks paid_offline. */
+function applyPayoutObligations(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0032_payout_obligations")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payout_obligations (
+      id TEXT PRIMARY KEY,
+      beneficiary_user_id TEXT NOT NULL REFERENCES users(id),
+      reference_type TEXT NOT NULL,
+      reference_id TEXT NOT NULL,
+      gross_cents INTEGER NOT NULL,
+      fee_cents INTEGER NOT NULL,
+      net_cents INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'owed',
+      created_at TEXT NOT NULL,
+      notes TEXT,
+      UNIQUE (reference_type, reference_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_payout_obligations_status ON payout_obligations(status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_payout_obligations_beneficiary ON payout_obligations(beneficiary_user_id, status);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0032_payout_obligations",
+    new Date().toISOString(),
+  );
+}
+
+/** Original multiple-choice coding practice (variables / loops). Scores record as education_game_scores game=coding. */
+function applyCodingChallengeQuestions(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0033_coding_challenge")) return;
+
+  const stamp = new Date().toISOString();
+  const insertQuestion = db.prepare(
+    "INSERT OR IGNORE INTO practice_questions (id, track, position, prompt, options_json, correct_index, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const coding: Array<[string, string, number, string, string, number, string]> = [
+    [
+      "coding-var-name",
+      "coding",
+      1,
+      "In most beginner coding lessons, which word best describes a named box that holds a value you can reuse later?",
+      JSON.stringify(["A variable", "A province", "A bursary form"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+    [
+      "coding-loop-repeat",
+      "coding",
+      2,
+      "What do loops help a program do?",
+      JSON.stringify(["Repeat a set of steps while a condition holds", "Delete your password", "Replace a school timetable"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+    [
+      "coding-loop-count",
+      "coding",
+      3,
+      "A counter starts at 0. A loop adds 1 three times. What is the counter after the loop finishes?",
+      JSON.stringify(["3", "0", "30"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+  ];
+  for (const row of coding) insertQuestion.run(...row);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0033_coding_challenge", stamp);
+}
+
+/**
+ * Seller/organiser bank details for offline EFT and future Paystack Transfer readiness.
+ * Does not initiate transfers — profile capture only.
+ */
+function applyPayoutBankProfiles(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0034_payout_bank_profiles")) return;
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS payout_bank_profiles (
+      user_id TEXT PRIMARY KEY REFERENCES users(id),
+      account_name TEXT NOT NULL,
+      bank_name TEXT NOT NULL,
+      bank_code TEXT,
+      account_number TEXT NOT NULL,
+      account_last4 TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0034_payout_bank_profiles",
+    new Date().toISOString(),
+  );
+}
+
+/** Offline review flag only — not Paystack KYC and not a Transfer recipient claim. */
+function applyPayoutBankKycStatus(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0035_payout_bank_kyc_status")) return;
+  addColumn(db, "payout_bank_profiles", "kyc_status", "TEXT NOT NULL DEFAULT 'unverified'");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0035_payout_bank_kyc_status",
+    new Date().toISOString(),
+  );
+}
+
+/**
+ * Columns reserved for Paystack Transfer / provider payouts.
+ * Runtime writes transfer_* only when PAYSTACK_TRANSFERS_ENABLED=true and schedulePaystackTransfer succeeds;
+ * otherwise schedulePaystackTransfer stays honest 501.
+ */
+function applyPayoutTransferColumns(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0036_payout_transfer_columns")) return;
+  addColumn(db, "payout_obligations", "provider_transfer_id", "TEXT");
+  addColumn(db, "payout_obligations", "transfer_status", "TEXT");
+  addColumn(db, "payout_obligations", "transfer_updated_at", "TEXT");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_payout_obligations_transfer ON payout_obligations(transfer_status, created_at)");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0036_payout_transfer_columns",
+    new Date().toISOString(),
+  );
+}
+
+/** Paystack Transfer recipient_code for ZA basa recipients — unused until transfers are authorised. */
+function applyPayoutTransferRecipient(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0037_payout_transfer_recipient")) return;
+  addColumn(db, "payout_bank_profiles", "provider_recipient_code", "TEXT");
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0037_payout_transfer_recipient",
     new Date().toISOString(),
   );
 }

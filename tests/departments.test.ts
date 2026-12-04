@@ -67,6 +67,21 @@ test("unassigned account cannot publish a health record", () => {
   assert.throws(() => publishRecord(outsiderLoaded, "health", id), /permission/i);
 });
 
+test("news desk cannot publish to health", () => {
+  const newsOnly = account("news-only");
+  assignDepartment(admin, { userId: newsOnly.id, section: "news" });
+  const newsDesk = loadUser(newsOnly.id)!;
+  assert.equal(canPublishSection(newsDesk, "news"), true);
+  assert.equal(canPublishSection(newsDesk, "health"), false);
+  const id = createRecord(newsDesk, "health", {
+    name: "News desk clinic attempt",
+    provider_type: "clinic",
+    description: "News desk staff must not publish health directory records without a health assignment.",
+  }, { publish: true });
+  assert.ok(!listRecords("health").some((row) => String(row.id) === id));
+  assert.throws(() => publishRecord(newsDesk, "health", id), /permission/i);
+});
+
 test("health desk cannot publish news; news desk can with picture", () => {
   assert.throws(
     () => publishDeskArticle(healthDesk, {

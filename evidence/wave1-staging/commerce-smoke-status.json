@@ -1,0 +1,103 @@
+{
+  "status": "pass",
+  "checkedAt": "2026-12-04T11:27:11.119Z",
+  "base": "https://rustenburg-today-staging-staging.up.railway.app",
+  "hardFails": [],
+  "results": [
+    {
+      "route": "POST /api/v1/auth/login",
+      "status": 200,
+      "ok": true,
+      "hasSessionCookie": true
+    },
+    {
+      "route": "/en/tickets",
+      "status": 200,
+      "location": "",
+      "ms": 512,
+      "bytes": 62974,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": false,
+      "hasReconcileCopy": false
+    },
+    {
+      "route": "/en/cart",
+      "status": 200,
+      "location": "",
+      "ms": 358,
+      "bytes": 56919,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": false,
+      "hasReconcileCopy": false
+    },
+    {
+      "route": "/en/plans",
+      "status": 200,
+      "location": "",
+      "ms": 390,
+      "bytes": 84995,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": false,
+      "hasReconcileCopy": false
+    },
+    {
+      "route": "/en/books",
+      "status": 200,
+      "location": "",
+      "ms": 339,
+      "bytes": 61270,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": false,
+      "hasReconcileCopy": false
+    },
+    {
+      "route": "/en/admin/finance",
+      "status": 200,
+      "location": "",
+      "ms": 390,
+      "bytes": 63524,
+      "stackTrace": false,
+      "hasRefundCopy": true,
+      "hasPaystackForm": true,
+      "hasReconcileCopy": true
+    },
+    {
+      "route": "/en/account/billing",
+      "status": 200,
+      "location": "",
+      "ms": 389,
+      "bytes": 65736,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": true,
+      "hasReconcileCopy": true
+    },
+    {
+      "route": "/api/v1/payments/provider-status",
+      "status": 200,
+      "location": "",
+      "ms": 320,
+      "bytes": 355,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": true,
+      "hasReconcileCopy": false
+    },
+    {
+      "route": "/api/v1/payments/mine",
+      "status": 200,
+      "location": "",
+      "ms": 310,
+      "bytes": 21,
+      "stackTrace": false,
+      "hasRefundCopy": false,
+      "hasPaystackForm": false,
+      "hasReconcileCopy": false
+    }
+  ],
+  "note": "UI smoke only — genuine Paystack charge still blocked until secrets are set. Transfer stays disabled."
+}

@@ -2,6 +2,7 @@ import { randomToken } from "./crypto";
 import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
+import { notify } from "./alerts";
 import { requirePermission } from "./permissions";
 import { audit } from "./store";
 import type { SessionUser } from "./auth";
@@ -133,6 +134,7 @@ export function listGroups(locationId?: string | null): Array<Record<string, unk
 export function createGroup(user: SessionUser, input: { name: string; description: string; locationId?: string | null }): string {
   ensureReady();
   assertActive(user);
+  if (user.isMinor) throw new AppError(403, "Accounts under 18 cannot create a group");
   requirePermission(user.id, "groups.create");
   const name = input.name.trim();
   const description = input.description.trim();
@@ -155,32 +157,176 @@ export function joinGroup(user: SessionUser, groupId: string): void {
   run("INSERT OR IGNORE INTO group_members (group_id, user_id, created_at) VALUES (?, ?, ?)", groupId, user.id, new Date().toISOString());
 }
 
-export function createTicketOrder(user: SessionUser, ticketId: string, quantity: number): { id: string; amountCents: number; codes: string[] } {
+export function createPromoCode(
+  user: SessionUser,
+  eventId: string,
+  input: {
+    code: string;
+    percentOff?: number | null;
+    amountOffCents?: number | null;
+    maxUses?: number | null;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  },
+): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "tickets.manage");
+  const event = get<{ organiser_id: string }>("SELECT organiser_id FROM events WHERE id = ? AND deleted_at IS NULL", eventId);
+  if (!event) throw new AppError(404, "Event not found");
+  if (event.organiser_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the organiser can add promo codes");
+  const code = input.code.trim().toUpperCase().replace(/\s+/g, "");
+  if (code.length < 2 || code.length > 32 || !/^[A-Z0-9_-]+$/.test(code)) throw new AppError(400, "Enter a promo code of letters, numbers, _ or -");
+  const percent = input.percentOff == null || input.percentOff === undefined ? null : Math.floor(Number(input.percentOff));
+  const amountOff = input.amountOffCents == null || input.amountOffCents === undefined ? null : Math.floor(Number(input.amountOffCents));
+  if (percent != null && amountOff != null) throw new AppError(400, "Choose either a percent or a fixed amount off, not both");
+  if (percent == null && amountOff == null) throw new AppError(400, "Choose a percent or a fixed amount off");
+  if (percent != null && (!Number.isInteger(percent) || percent < 1 || percent > 90)) throw new AppError(400, "Percent off must be between 1 and 90");
+  if (amountOff != null && (!Number.isInteger(amountOff) || amountOff < 1 || amountOff > 100_000_000)) throw new AppError(400, "Enter an amount off in cents");
+  const maxUses =
+    input.maxUses == null || input.maxUses === undefined || Number(input.maxUses) === 0
+      ? null
+      : Math.floor(Number(input.maxUses));
+  if (maxUses != null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1_000_000)) throw new AppError(400, "Enter a max uses count");
+  const startsAt = input.startsAt?.trim() || null;
+  const endsAt = input.endsAt?.trim() || null;
+  if (startsAt && endsAt && endsAt < startsAt) throw new AppError(400, "The promo end must be after the start");
+  if (get("SELECT id FROM event_promo_codes WHERE event_id = ? AND code = ?", eventId, code)) throw new AppError(409, "That promo code already exists for this event");
+  const id = newId();
+  run(
+    `INSERT INTO event_promo_codes
+      (id, event_id, code, percent_off, amount_off_cents, max_uses, used_count, starts_at, ends_at, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?)`,
+    id,
+    eventId,
+    code,
+    percent,
+    amountOff,
+    maxUses,
+    startsAt,
+    endsAt,
+    new Date().toISOString(),
+  );
+  audit(user.id, "ticket.promo", "event", eventId, { code, percent, amountOff });
+  return id;
+}
+
+function applyPromoDiscount(
+  eventId: string,
+  promoCode: string | undefined,
+  baseAmount: number,
+  now: string,
+): { amount: number; promoId: string | null } {
+  if (!promoCode?.trim()) return { amount: baseAmount, promoId: null };
+  if (baseAmount <= 0) throw new AppError(400, "A promo code applies only to a priced ticket");
+  const code = promoCode.trim().toUpperCase().replace(/\s+/g, "");
+  const promo = get<{
+    id: string;
+    percent_off: number | null;
+    amount_off_cents: number | null;
+    max_uses: number | null;
+    used_count: number;
+    starts_at: string | null;
+    ends_at: string | null;
+    active: number;
+  }>(
+    `SELECT id, percent_off, amount_off_cents, max_uses, used_count, starts_at, ends_at, active
+     FROM event_promo_codes WHERE event_id = ? AND code = ?`,
+    eventId,
+    code,
+  );
+  if (!promo || !promo.active) throw new AppError(404, "Promo code not found");
+  if (promo.starts_at && promo.starts_at > now) throw new AppError(409, "This promo code is not active yet");
+  if (promo.ends_at && promo.ends_at < now) throw new AppError(409, "This promo code has expired");
+  if (promo.max_uses != null && promo.used_count >= promo.max_uses) throw new AppError(409, "This promo code has reached its use limit");
+  let amount = baseAmount;
+  if (promo.percent_off != null) amount = Math.floor((baseAmount * (100 - promo.percent_off)) / 100);
+  else if (promo.amount_off_cents != null) amount = Math.max(0, baseAmount - promo.amount_off_cents);
+  return { amount, promoId: promo.id };
+}
+
+/** Maximum tickets in one group booking order. */
+export const MAX_TICKET_GROUP_SIZE = 8;
+
+function normalizeTicketSalesInstant(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return `${raw}:00.000Z`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)) return `${raw}.000Z`;
+  return raw.slice(0, 40);
+}
+
+export function createTicketOrder(
+  user: SessionUser,
+  ticketId: string,
+  quantity: number,
+  promoCode?: string,
+  groupName?: string,
+): { id: string; amountCents: number; codes: string[] } {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "tickets.buy");
   const qty = Math.floor(quantity);
-  if (qty < 1 || qty > 8) throw new AppError(400, "Choose between 1 and 8 tickets");
-  const ticket = get<{ id: string; event_id: string; price_cents: number; capacity: number; reserved_count: number }>(
-    `SELECT t.id, t.event_id, t.price_cents, t.capacity, t.reserved_count
+  if (qty < 1 || qty > MAX_TICKET_GROUP_SIZE) {
+    throw new AppError(
+      400,
+      `Group bookings are limited to ${MAX_TICKET_GROUP_SIZE} tickets. Choose a quantity from 1 to ${MAX_TICKET_GROUP_SIZE}.`,
+    );
+  }
+  const ticket = get<{
+    id: string;
+    event_id: string;
+    price_cents: number;
+    capacity: number;
+    reserved_count: number;
+    sales_start: string | null;
+    sales_end: string | null;
+  }>(
+    `SELECT t.id, t.event_id, t.price_cents, t.capacity, t.reserved_count, t.sales_start, t.sales_end
      FROM event_tickets t JOIN events e ON e.id = t.event_id
      WHERE t.id = ? AND e.status = 'published' AND e.deleted_at IS NULL`,
     ticketId,
   );
   if (!ticket) throw new AppError(404, "Ticket not found");
   const id = newId();
-  const amount = ticket.price_cents * qty;
-  const free = amount === 0;
+  const stamp = new Date().toISOString();
+  if (ticket.sales_start && stamp < ticket.sales_start) {
+    throw new AppError(409, "Ticket sales have not opened yet for this ticket type");
+  }
+  if (ticket.sales_end && stamp > ticket.sales_end) {
+    throw new AppError(409, "Ticket sales have closed for this ticket type");
+  }
+  const baseAmount = ticket.price_cents * qty;
   const codes: string[] = [];
+  let amount = baseAmount;
+  const cleanGroup = groupName?.trim().slice(0, 120) || null;
   transaction(() => {
+    const discounted = applyPromoDiscount(ticket.event_id, promoCode, baseAmount, stamp);
+    amount = discounted.amount;
+    if (discounted.promoId) {
+      const claimed = run(
+        `UPDATE event_promo_codes
+         SET used_count = used_count + 1
+         WHERE id = ?
+           AND active = 1
+           AND (starts_at IS NULL OR starts_at <= ?)
+           AND (ends_at IS NULL OR ends_at >= ?)
+           AND (max_uses IS NULL OR used_count < max_uses)`,
+        discounted.promoId,
+        stamp,
+        stamp,
+      );
+      if (!claimed) throw new AppError(409, "This promo code is no longer available");
+    }
     if (ticket.capacity > 0) {
       const changed = run("UPDATE event_tickets SET reserved_count = reserved_count + ? WHERE id = ? AND reserved_count + ? <= capacity", qty, ticket.id, qty);
       if (!changed) throw new AppError(409, "Not enough tickets remain");
     } else {
       run("UPDATE event_tickets SET reserved_count = reserved_count + ? WHERE id = ?", qty, ticket.id);
     }
+    const free = amount === 0;
     run(
-      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at, promo_code_id, group_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       user.id,
       ticket.event_id,
@@ -188,7 +334,9 @@ export function createTicketOrder(user: SessionUser, ticketId: string, quantity:
       qty,
       amount,
       free ? "free" : "unpaid",
-      new Date().toISOString(),
+      stamp,
+      discounted.promoId,
+      cleanGroup,
     );
     if (free) {
       for (let index = 0; index < qty; index += 1) {
@@ -198,8 +346,9 @@ export function createTicketOrder(user: SessionUser, ticketId: string, quantity:
       }
     }
   });
-  if (free) audit(user.id, "ticket.order", "ticket_order", id, { free: true });
-  else audit(user.id, "ticket.order", "ticket_order", id);
+  const free = amount === 0;
+  if (free) audit(user.id, "ticket.order", "ticket_order", id, { free: true, promo: Boolean(promoCode) });
+  else audit(user.id, "ticket.order", "ticket_order", id, { promo: Boolean(promoCode) });
   return { id, amountCents: amount, codes };
 }
 
@@ -263,6 +412,198 @@ export function listMyTickets(userId: string): Array<Record<string, unknown>> {
   );
 }
 
+export function listMyUnpaidTicketOrders(userId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT o.id, o.amount_cents, o.quantity, o.payment_status, o.created_at,
+            e.title, e.venue, e.start_at, t.ticket_type
+     FROM ticket_orders o
+     JOIN events e ON e.id = o.event_id
+     JOIN event_tickets t ON t.id = o.ticket_id
+     WHERE o.user_id = ? AND o.payment_status = 'unpaid'
+     ORDER BY o.created_at DESC`,
+    userId,
+  );
+}
+
+export type OrganiserTicketTypeReport = {
+  ticketId: string;
+  ticketType: string;
+  priceCents: number;
+  capacity: number;
+  soldPaid: number;
+  checkedIn: number;
+  refundRequested: number;
+  unpaidHolds: number;
+  grossPaidCents: number;
+};
+
+export type OrganiserEventReport = {
+  eventId: string;
+  title: string;
+  ticketTypes: OrganiserTicketTypeReport[];
+  soldPaid: number;
+  checkedIn: number;
+  refundRequested: number;
+  unpaidHolds: number;
+  grossPaidCents: number;
+  /** Sum of owed payout obligation net for this event's paid ticket orders. Not an automatic bank payout. */
+  owedPayoutNetCents: number;
+};
+
+/** Attendance and sales for one event — organiser_id (or administrator) only. */
+export function organiserEventReport(user: SessionUser, eventId: string): OrganiserEventReport {
+  ensureReady();
+  assertActive(user);
+  const event = get<{ id: string; title: string; organiser_id: string }>(
+    "SELECT id, title, organiser_id FROM events WHERE id = ? AND deleted_at IS NULL",
+    eventId,
+  );
+  if (!event) throw new AppError(404, "Event not found");
+  if (event.organiser_id !== user.id && !user.roles.includes("administrator")) {
+    throw new AppError(403, "Only the organiser can view this report");
+  }
+
+  const ticketTypes = all<{
+    ticketId: string;
+    ticketType: string;
+    priceCents: number;
+    capacity: number;
+    soldPaid: number;
+    checkedIn: number;
+    refundRequested: number;
+    unpaidHolds: number;
+    grossPaidCents: number;
+  }>(
+    `SELECT t.id as ticketId,
+            t.ticket_type as ticketType,
+            t.price_cents as priceCents,
+            t.capacity as capacity,
+            COALESCE((
+              SELECT SUM(o.quantity) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status IN ('paid', 'complimentary', 'free')
+            ), 0) as soldPaid,
+            COALESCE((
+              SELECT COUNT(*) FROM issued_tickets i
+              JOIN ticket_orders o ON o.id = i.order_id
+              WHERE o.ticket_id = t.id AND i.status = 'checked_in'
+            ), 0) as checkedIn,
+            COALESCE((
+              SELECT COUNT(*) FROM issued_tickets i
+              JOIN ticket_orders o ON o.id = i.order_id
+              WHERE o.ticket_id = t.id AND i.status = 'refund_requested'
+            ), 0) as refundRequested,
+            COALESCE((
+              SELECT SUM(o.quantity) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status = 'unpaid'
+            ), 0) as unpaidHolds,
+            COALESCE((
+              SELECT SUM(o.amount_cents) FROM ticket_orders o
+              WHERE o.ticket_id = t.id AND o.payment_status = 'paid'
+            ), 0) as grossPaidCents
+     FROM event_tickets t
+     WHERE t.event_id = ?
+     ORDER BY t.ticket_type`,
+    eventId,
+  );
+
+  const totals = ticketTypes.reduce(
+    (acc, row) => ({
+      soldPaid: acc.soldPaid + Number(row.soldPaid),
+      checkedIn: acc.checkedIn + Number(row.checkedIn),
+      refundRequested: acc.refundRequested + Number(row.refundRequested),
+      unpaidHolds: acc.unpaidHolds + Number(row.unpaidHolds),
+      grossPaidCents: acc.grossPaidCents + Number(row.grossPaidCents),
+    }),
+    { soldPaid: 0, checkedIn: 0, refundRequested: 0, unpaidHolds: 0, grossPaidCents: 0 },
+  );
+
+  const owedRow = get<{ owedPayoutNetCents: number }>(
+    `SELECT COALESCE(SUM(p.net_cents), 0) as owedPayoutNetCents
+     FROM payout_obligations p
+     JOIN ticket_orders o ON o.id = p.reference_id
+     WHERE p.reference_type = 'ticket'
+       AND p.status = 'owed'
+       AND p.beneficiary_user_id = ?
+       AND o.event_id = ?`,
+    event.organiser_id,
+    eventId,
+  );
+
+  return {
+    eventId: event.id,
+    title: event.title,
+    ticketTypes: ticketTypes.map((row) => ({
+      ticketId: row.ticketId,
+      ticketType: row.ticketType,
+      priceCents: Number(row.priceCents),
+      capacity: Number(row.capacity),
+      soldPaid: Number(row.soldPaid),
+      checkedIn: Number(row.checkedIn),
+      refundRequested: Number(row.refundRequested),
+      unpaidHolds: Number(row.unpaidHolds),
+      grossPaidCents: Number(row.grossPaidCents),
+    })),
+    ...totals,
+    owedPayoutNetCents: Number(owedRow?.owedPayoutNetCents ?? 0),
+  };
+}
+
+export function createJobAlert(user: SessionUser, query: string): string {
+  ensureReady();
+  assertActive(user);
+  const keywords = query.trim().slice(0, 120);
+  if (keywords.length < 2) throw new AppError(400, "Enter a search phrase for job alerts");
+  const id = newId();
+  run(
+    "INSERT INTO job_alerts (id, user_id, keywords, location_id, enabled, created_at) VALUES (?, ?, ?, NULL, 1, ?)",
+    id,
+    user.id,
+    keywords,
+    new Date().toISOString(),
+  );
+  audit(user.id, "job.alert.create", "job_alert", id, { query: keywords });
+  return id;
+}
+
+export function listJobAlerts(userId: string): Array<{ id: string; query: string; createdAt: string; enabled: number }> {
+  ensureReady();
+  return all<{ id: string; query: string; createdAt: string; enabled: number }>(
+    "SELECT id, keywords as query, created_at as createdAt, enabled FROM job_alerts WHERE user_id = ? ORDER BY created_at DESC",
+    userId,
+  );
+}
+
+export function disableJobAlert(user: SessionUser, alertId: string): void {
+  ensureReady();
+  assertActive(user);
+  const changed = run("UPDATE job_alerts SET enabled = 0 WHERE id = ? AND user_id = ?", alertId, user.id);
+  if (!changed) throw new AppError(404, "Job alert not found");
+  audit(user.id, "job.alert.disable", "job_alert", alertId);
+}
+
+/**
+ * Notify users whose enabled keyword alerts match a newly published job.
+ * Matching is case-insensitive substring against title + description (no invented ranking).
+ */
+export function notifyMatchingJobAlerts(jobId: string, title: string, description: string): number {
+  ensureReady();
+  const haystack = `${title} ${description}`.toLowerCase();
+  const alerts = all<{ id: string; user_id: string; keywords: string }>(
+    "SELECT id, user_id, keywords FROM job_alerts WHERE enabled = 1",
+  );
+  let sent = 0;
+  for (const alert of alerts) {
+    const needle = alert.keywords.trim().toLowerCase();
+    if (needle.length < 2) continue;
+    if (!haystack.includes(needle)) continue;
+    if (alert.user_id === get<{ employer_id: string }>("SELECT employer_id FROM jobs WHERE id = ?", jobId)?.employer_id) continue;
+    notify(alert.user_id, "jobs", `Job match: ${title.slice(0, 80)}`, `Your alert “${alert.keywords}” matched a new vacancy.`, `/jobs/${jobId}`);
+    sent += 1;
+  }
+  return sent;
+}
+
 const HOLD_MS = 15 * 60 * 1000;
 
 export function quoteTicket(ticketId: string, quantity: number): { unitCents: number; quantity: number; subtotalCents: number; feeCents: number; totalCents: number } {
@@ -288,19 +629,46 @@ export function releaseExpiredTicketHolds(now = Date.now()): number {
   return rows.length;
 }
 
-export function addTicketType(user: SessionUser, eventId: string, input: { name: string; priceCents: number; capacity: number }): string {
+/** Suggested free-form ticket category labels — no schema enum; organiser may use any name. */
+export const SUGGESTED_TICKET_CATEGORIES = ["General", "VIP", "Early bird"] as const;
+
+/** Soft length check for free-form ticket_type names. Does not restrict to the suggested set. */
+export function validateTicketCategoryName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length < 2 || trimmed.length > 40) throw new AppError(400, "Name the ticket type");
+  return trimmed;
+}
+
+export function addTicketType(
+  user: SessionUser,
+  eventId: string,
+  input: { name: string; priceCents: number; capacity: number; salesStart?: string | null; salesEnd?: string | null },
+): string {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "tickets.manage");
   const event = get<{ organiser_id: string }>("SELECT organiser_id FROM events WHERE id = ? AND deleted_at IS NULL", eventId);
   if (!event) throw new AppError(404, "Event not found");
   if (event.organiser_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the organiser can add ticket types");
-  const name = input.name.trim();
-  if (name.length < 2 || name.length > 40) throw new AppError(400, "Name the ticket type");
+  const name = validateTicketCategoryName(input.name);
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100_000_000) throw new AppError(400, "Enter a price in cents");
   if (!Number.isInteger(input.capacity) || input.capacity < 0 || input.capacity > 100000) throw new AppError(400, "Enter a capacity");
+  const salesStart = normalizeTicketSalesInstant(input.salesStart);
+  const salesEnd = normalizeTicketSalesInstant(input.salesEnd);
+  if (salesStart && salesEnd && salesStart > salesEnd) {
+    throw new AppError(400, "Sales start must be before sales end");
+  }
   const id = newId();
-  run("INSERT INTO event_tickets (id, event_id, ticket_type, price_cents, currency, capacity, reserved_count) VALUES (?, ?, ?, ?, 'ZAR', ?, 0)", id, eventId, name, input.priceCents, input.capacity);
+  run(
+    "INSERT INTO event_tickets (id, event_id, ticket_type, price_cents, currency, capacity, reserved_count, sales_start, sales_end) VALUES (?, ?, ?, ?, 'ZAR', ?, 0, ?, ?)",
+    id,
+    eventId,
+    name,
+    input.priceCents,
+    input.capacity,
+    salesStart,
+    salesEnd,
+  );
   audit(user.id, "ticket.type", "event", eventId, { ticket: id });
   return id;
 }
@@ -344,21 +712,136 @@ export function issueComplimentary(user: SessionUser, ticketId: string, quantity
 export function requestViewing(user: SessionUser, propertyId: string, when: string, note: string): string {
   ensureReady();
   assertActive(user);
-  if (!get("SELECT id FROM properties WHERE id = ? AND status = 'published'", propertyId)) throw new AppError(404, "Property not found");
+  const property = get<{ id: string; owner_id: string; title: string }>(
+    "SELECT id, owner_id, title FROM properties WHERE id = ? AND status = 'published' AND deleted_at IS NULL",
+    propertyId,
+  );
+  if (!property) throw new AppError(404, "Property not found");
   if (!when.trim()) throw new AppError(400, "Choose a viewing time");
   const id = newId();
-  run("INSERT INTO viewing_requests (id, property_id, requester_id, requested_for, note, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)", id, propertyId, user.id, when, note.trim().slice(0, 500), new Date().toISOString());
-  audit(user.id, "property.viewing", "property", propertyId);
+  const stamp = new Date().toISOString();
+  run(
+    "INSERT INTO viewing_requests (id, property_id, requester_id, requested_for, note, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)",
+    id,
+    propertyId,
+    user.id,
+    when,
+    note.trim().slice(0, 500),
+    stamp,
+  );
+  if (property.owner_id !== user.id) {
+    notify(
+      property.owner_id,
+      "property",
+      `Viewing request: ${property.title.slice(0, 80)}`,
+      `${user.displayName} asked to view on ${when.trim()}.`,
+      `/account/listings`,
+    );
+  }
+  audit(user.id, "property.viewing", "property", propertyId, { viewingId: id });
   return id;
+}
+
+export function listOwnerViewingRequests(ownerId: string, limit = 40): Array<{
+  id: string;
+  property_id: string;
+  property_title: string;
+  requester_id: string;
+  requested_for: string;
+  note: string | null;
+  status: string;
+  created_at: string;
+}> {
+  ensureReady();
+  return all(
+    `SELECT v.id, v.property_id, p.title as property_title, v.requester_id, v.requested_for, v.note, v.status, v.created_at
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE p.owner_id = ? AND p.deleted_at IS NULL
+     ORDER BY v.created_at DESC
+     LIMIT ?`,
+    ownerId,
+    Math.min(Math.max(limit, 1), 100),
+  );
+}
+
+export function listMyViewingRequests(userId: string, limit = 20): Array<{
+  id: string;
+  property_id: string;
+  property_title: string;
+  requested_for: string;
+  status: string;
+  created_at: string;
+}> {
+  ensureReady();
+  return all(
+    `SELECT v.id, v.property_id, p.title as property_title, v.requested_for, v.status, v.created_at
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE v.requester_id = ?
+     ORDER BY v.created_at DESC
+     LIMIT ?`,
+    userId,
+    Math.min(Math.max(limit, 1), 100),
+  );
+}
+
+export function respondToViewingRequest(user: SessionUser, viewingId: string, status: "scheduled" | "declined"): void {
+  ensureReady();
+  assertActive(user);
+  const row = get<{ id: string; property_id: string; requester_id: string; owner_id: string; title: string; status: string }>(
+    `SELECT v.id, v.property_id, v.requester_id, v.status, p.owner_id, p.title
+     FROM viewing_requests v
+     JOIN properties p ON p.id = v.property_id
+     WHERE v.id = ? AND p.deleted_at IS NULL`,
+    viewingId,
+  );
+  if (!row) throw new AppError(404, "Viewing request not found");
+  if (row.owner_id !== user.id && !user.roles.includes("administrator")) {
+    throw new AppError(403, "Only the property owner can respond to a viewing request");
+  }
+  if (row.status !== "requested" && row.status !== "scheduled") {
+    throw new AppError(409, "This viewing request can no longer be updated");
+  }
+  run("UPDATE viewing_requests SET status = ? WHERE id = ?", status, viewingId);
+  notify(
+    row.requester_id,
+    "property",
+    `Viewing ${status}: ${row.title.slice(0, 80)}`,
+    status === "scheduled" ? "The agent marked your viewing as scheduled." : "The agent declined this viewing request.",
+    `/property`,
+  );
+  audit(user.id, `property.viewing.${status}`, "viewing_request", viewingId);
 }
 
 export function requestAccommodation(user: SessionUser, propertyId: string, arrive: string, depart: string): string {
   ensureReady();
   assertActive(user);
-  if (!get("SELECT id FROM properties WHERE id = ? AND status = 'published'", propertyId)) throw new AppError(404, "Property not found");
+  const property = get<{ id: string; owner_id: string; title: string }>(
+    "SELECT id, owner_id, title FROM properties WHERE id = ? AND status = 'published' AND deleted_at IS NULL",
+    propertyId,
+  );
+  if (!property) throw new AppError(404, "Property not found");
   if (!arrive || !depart || depart < arrive) throw new AppError(400, "Enter an arrival and a later departure");
   const id = newId();
-  run("INSERT INTO accommodation_requests (id, property_id, requester_id, arrive_on, depart_on, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)", id, propertyId, user.id, arrive, depart, new Date().toISOString());
-  audit(user.id, "property.stay.request", "property", propertyId);
+  run(
+    "INSERT INTO accommodation_requests (id, property_id, requester_id, arrive_on, depart_on, status, created_at) VALUES (?, ?, ?, ?, ?, 'requested', ?)",
+    id,
+    propertyId,
+    user.id,
+    arrive,
+    depart,
+    new Date().toISOString(),
+  );
+  if (property.owner_id !== user.id) {
+    notify(
+      property.owner_id,
+      "property",
+      `Stay request: ${property.title.slice(0, 80)}`,
+      `${user.displayName} asked to stay ${arrive} → ${depart}.`,
+      `/account/listings`,
+    );
+  }
+  audit(user.id, "property.stay.request", "property", propertyId, { stayId: id });
   return id;
 }

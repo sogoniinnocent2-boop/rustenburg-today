@@ -15,19 +15,34 @@ import { departmentWires } from "@/server/multisource";
 import { NewsroomHome } from "@/components/newsroom";
 import { newsNavCategories } from "@/lib/editorial-categories";
 import { RadioMini } from "@/components/radio-mini";
-import { deskAction, groupAction, postAction } from "@/server/actions";
+import { deskAction, groupAction, jobAlertAction, postAction } from "@/server/actions";
 import { askCity, buildBriefing } from "@/server/engage";
 import { aiStatus } from "@/server/ai";
 import { paymentProviderStatus } from "@/server/payments";
+import { listJobAlerts } from "@/server/platform";
 import { currentUser } from "@/server/session";
+import { logPageView } from "@/server/store";
 import { MapView } from "@/components/map-view";
 
-export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string }> }) {
+const ANALYTICS_SECTIONS = new Set([
+  "jobs",
+  "marketplace",
+  "property",
+  "community",
+  "business",
+  "tickets",
+  "schools",
+  "education",
+  "news",
+]);
+
+export default async function SectionPage({ params, searchParams }: { params: Promise<{ locale: string; section: string }>; searchParams: Promise<{ error?: string; notice?: string; q?: string; category?: string; soon?: string; view?: string; kind?: string }> }) {
   const { locale, section } = await params;
   const query = await searchParams;
   const meta = sectionBySlug(section);
   if (!meta) notFound();
   const user = await currentUser();
+  if (ANALYTICS_SECTIONS.has(section)) logPageView(`/${section}`, user?.id || null);
   const division = divisionForSlug(section);
   const intro = <PageIntro locale={locale} kicker={division ? t(locale, division.labelKey) : t(locale, "department")} title={t(locale, meta.titleKey)} summary={t(locale, meta.summaryKey)} disclaimer={meta.disclaimerKey ? t(locale, meta.disclaimerKey) : undefined} />;
   if (query.error) return <div>{intro}<p role="alert">{query.error}</p></div>;
@@ -42,7 +57,7 @@ export default async function SectionPage({ params, searchParams }: { params: Pr
       </div>
       {section !== "news" ? <DepartmentStories locale={locale} section={section} /> : null}
       {section !== "news" ? <DepartmentWires locale={locale} section={section} /> : null}
-      <SectionBody locale={locale} section={section} userId={user?.id || null} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} />
+      <SectionBody locale={locale} section={section} userId={user?.id || null} isMinor={Boolean(user?.isMinor)} category={query.category} q={query.q} soon={query.soon === "1"} view={query.view} kind={query.kind} />
     </div>
   );
 }
@@ -123,7 +138,7 @@ function DepartmentStories({ locale, section }: { locale: string; section: strin
   );
 }
 
-function SectionBody({ locale, section, userId, category, q, soon, view }: { locale: string; section: string; userId: string | null; category?: string; q?: string; soon?: boolean; view?: string }) {
+function SectionBody({ locale, section, userId, isMinor, category, q, soon, view, kind }: { locale: string; section: string; userId: string | null; isMinor?: boolean; category?: string; q?: string; soon?: boolean; view?: string; kind?: string }) {
   if (section === "news") {
     const corrections = listCorrections();
     const deskStories = listDepartmentStories("news", locale, 6);
@@ -193,8 +208,9 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
           {userId ? <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community?view=drafts")}>Drafts</Link> : null}
           <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/books")}>Books</Link>
           <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/live")}>Live notices</Link>
+          <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/jobs?kind=volunteer")}>Volunteer opportunities</Link>
         </div>
-        <p className="text-sm">Public posts, comments and follows. There is no private chat and no endless video feed. A video, when someone adds one, is a single YouTube or Vimeo post.</p>
+        <p className="text-sm">Public posts, comments and follows. There is no private chat and no endless video feed. A video, when someone adds one, is a single YouTube or Vimeo post. Volunteer roles are listed under jobs with kind volunteer.</p>
         {view === "following" && !userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/community")}>Sign in</Link> to see posts from people you follow, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link> and write one.</p> : null}
         {view === "drafts" ? (drafts.length ? drafts.map((draft) => (
           <article key={draft.id} className="rounded-3xl bg-white p-5 dark:bg-white/5">
@@ -217,15 +233,30 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
               <Link className="mt-3 inline-block text-sm font-semibold" href={localePath(locale, `/community/${post.id}`)}>{t(locale, "open")}</Link>
             </article>
           );
-        }) : view === "following" ? <p className="text-sm">No public post from someone you follow yet.</p> : view === "drafts" ? null : <Empty locale={locale} />}
-        <form action={groupAction} className="glass-card space-y-2 p-4">
-          <input type="hidden" name="locale" value={locale} />
+        }) : view === "following" ? <p className="text-sm">No public post from someone you follow yet.</p> : view === "drafts" ? null : userId ? (
+          <div className="glass-card px-6 py-12 text-center">
+            <p className="font-serif text-2xl text-forest dark:text-cloud">{t(locale, "empty")}</p>
+            <p className="mt-2 text-muted">Community posts stay free. Share a local update, question or notice.</p>
+            <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, "/community/new")}>Write a post</Link>
+          </div>
+        ) : <Empty locale={locale} />}
+        <section className="space-y-2">
           <h2 className="font-serif text-2xl">Groups</h2>
-          <input name="name" placeholder="Group name" className="w-full rounded-full border px-3 py-2" />
-          <textarea name="description" placeholder="What this group is for" className="w-full rounded-2xl border px-3 py-2" />
-          <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">Open group</button>
-        </form>
-        {groups.length ? <ul className="space-y-2">{groups.map((group) => <li key={String(group.id)} className="glass-card p-3"><strong>{String(group.name)}</strong><p className="text-sm">{String(group.description)}</p><form action={groupAction}><input type="hidden" name="locale" value={locale} /><input type="hidden" name="intent" value="join" /><input type="hidden" name="id" value={String(group.id)} /><button className="text-sm font-semibold">Join</button></form></li>)}</ul> : <p className="text-sm text-muted">No public groups yet.</p>}
+          {userId && !isMinor ? (
+            <form action={groupAction} className="glass-card space-y-2 p-4">
+              <input type="hidden" name="locale" value={locale} />
+              <input type="hidden" name="return" value="/community" />
+              <input name="name" placeholder="Group name" required minLength={3} className="w-full rounded-full border px-3 py-2" />
+              <textarea name="description" placeholder="What this group is for" required minLength={8} className="w-full rounded-2xl border px-3 py-2" />
+              <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">Open group</button>
+            </form>
+          ) : isMinor ? (
+            <p className="text-sm text-muted">Accounts under 18 cannot create a group. School-linked joins come later.</p>
+          ) : (
+            <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/community")}>Sign in</Link> to open a group.</p>
+          )}
+        </section>
+        {groups.length ? <ul className="space-y-2">{groups.map((group) => <li key={String(group.id)} className="glass-card p-3"><strong>{String(group.name)}</strong><p className="text-sm">{String(group.description)}</p>{userId ? <form action={groupAction}><input type="hidden" name="locale" value={locale} /><input type="hidden" name="return" value="/community" /><input type="hidden" name="intent" value="join" /><input type="hidden" name="id" value={String(group.id)} /><button className="text-sm font-semibold">Join</button></form> : null}</li>)}</ul> : <p className="text-sm text-muted">No public groups yet.</p>}
       </div>
     );
   }
@@ -253,11 +284,72 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
             Card and wallet checkout is not active yet ({payments.reason}) Listings can be browsed; paid checkout stays off until a payment provider is configured and verified.
           </p>
         ) : null}
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/cart")}>
+            Open cart
+          </Link>
+        </p>
         {grid(locale, listProducts({ q, category }), (item) => ({ href: `/marketplace/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: formatRand(item.price_cents) }))}
       </div>
     );
   }
-  if (section === "jobs") return <div className="space-y-4"><p className="glass-card p-4 text-sm">Do not pay an employment application fee through this platform. An employer identity check is not proof that every vacancy from that employer is genuine. Report a listing that asks for money, banking details or an off-platform payment.</p><p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs")}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={localePath(locale, "/jobs?soon=1")}>Closing within 14 days</Link>}</p>{grid(locale, listJobs(soon ? { withinDays: 14 } : {}), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}</div>;
+  if (section === "jobs") {
+    const alerts = userId ? listJobAlerts(userId) : [];
+    const kindFilters = ["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"] as const;
+    const kindQuery = kind && kindFilters.includes(kind as (typeof kindFilters)[number]) ? kind : undefined;
+    const jobsHref = (opts: { soon?: boolean; kind?: string }) => {
+      const params = new URLSearchParams();
+      if (opts.soon) params.set("soon", "1");
+      if (opts.kind) params.set("kind", opts.kind);
+      const qs = params.toString();
+      return localePath(locale, qs ? `/jobs?${qs}` : "/jobs");
+    };
+    return (
+      <div className="space-y-4">
+        <p className="glass-card p-4 text-sm">Do not pay an employment application fee through this platform. An employer identity check is not proof that every vacancy from that employer is genuine. Report a listing that asks for money, banking details or an off-platform payment.</p>
+        <p className="text-sm">{soon ? <Link className="font-semibold text-[#1d4e89]" href={jobsHref({ kind: kindQuery })}>All open listings</Link> : <Link className="font-semibold text-[#1d4e89]" href={jobsHref({ soon: true, kind: kindQuery })}>Closing within 14 days</Link>}</p>
+        <p className="flex flex-wrap gap-2 text-sm">
+          <Link className={`rounded-full border px-3 py-1 ${!kindQuery ? "font-semibold" : ""}`} href={jobsHref({ soon })}>All kinds</Link>
+          {kindFilters.map((value) => (
+            <Link key={value} className={`rounded-full border px-3 py-1 capitalize ${kindQuery === value ? "font-semibold" : ""}`} href={jobsHref({ soon, kind: value })}>{value}</Link>
+          ))}
+        </p>
+        {userId ? (
+          <section className="glass-card space-y-3 p-4">
+            <h2 className="font-serif text-xl">Job alerts</h2>
+            <p className="text-sm text-muted">Save keywords to watch. Matching delivery is separate from this form.</p>
+            <form action={jobAlertAction} className="flex flex-wrap gap-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="return" value="/jobs" />
+              <input name="query" required placeholder="Keywords, such as mining" className={control} />
+              <button className={button}>Save alert</button>
+            </form>
+            {alerts.length ? (
+              <ul className="space-y-1 text-sm">
+                {alerts.map((alert) => (
+                  <li key={alert.id}>{alert.query} · {alert.createdAt.slice(0, 10)}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted">No alerts saved yet.</p>
+            )}
+          </section>
+        ) : (
+          <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/jobs")}>Sign in</Link> to save a job alert.</p>
+        )}
+        {kindQuery === "bursary" ? (
+          <p className="text-sm text-muted">
+            Bursary listings only. See also the{" "}
+            <Link className="font-semibold" href={localePath(locale, "/education")}>
+              Education
+            </Link>{" "}
+            bursaries section. The list stays empty until a real bursary is published.
+          </p>
+        ) : null}
+        {grid(locale, listJobs({ withinDays: soon ? 14 : undefined, kind: kindQuery }), (item) => ({ href: `/jobs/${item.id}`, title: String(item.title), excerpt: String(item.description), meta: `${String(item.job_kind || item.job_type)}${item.closing_date ? ` · Closes ${String(item.closing_date).slice(0, 10)}` : ""}` }))}
+      </div>
+    );
+  }
   if (section === "learn") return grid(locale, listCourses(), (item) => ({ href: `/learn/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: Number(item.price_cents) ? formatRand(item.price_cents) : t(locale, "free") }));
   if (section === "events") return grid(locale, listEvents(), (item) => ({ href: `/events/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: String(item.start_at).slice(0, 16) }));
   if (section === "business") return grid(locale, listBusinesses(category), (item) => ({ href: `/business/${item.slug}`, title: String(item.name), excerpt: String(item.description), meta: item.verification_status === "verified" ? "Verified" : t(locale, "unverified") }));
@@ -338,14 +430,67 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
       <div className="space-y-4">
         <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered.</p>
         {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
-        {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} />}
+        {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} createHref="/property/new" createLabel="List a property" />}
+      </div>
+    );
+  }
+  if (section === "support") {
+    const rows = listRecords("campaign");
+    return (
+      <div className="space-y-4">
+        <p className="text-sm">
+          Published support campaigns stay here. Volunteer roles are listed separately under{" "}
+          <Link className="font-semibold" href={localePath(locale, "/jobs?kind=volunteer")}>
+            jobs?kind=volunteer
+          </Link>
+          .
+        </p>
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/jobs?kind=volunteer")}>
+            Browse volunteer opportunities
+          </Link>
+          {userId ? (
+            <>
+              {" · "}
+              <Link className="font-semibold" href={localePath(locale, "/support/new")}>
+                Start a support campaign
+              </Link>
+            </>
+          ) : (
+            <>
+              {" · "}
+              <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/support")}>
+                Sign in
+              </Link>{" "}
+              to start a campaign
+            </>
+          )}
+        </p>
+        {rows.length
+          ? grid(locale, rows, (item) => ({
+              href: `/support/${item.id}`,
+              title: String(item.title || item.name),
+              excerpt: String(item.description || ""),
+              meta: item.goal_cents ? formatRand(item.goal_cents) : undefined,
+            }))
+          : (
+            <Empty locale={locale} />
+          )}
       </div>
     );
   }
   const key = moduleKeyForSection(section);
   if (!key) return <Empty locale={locale} />;
   const rows = listRecords(key);
-  if (!rows.length) return <Empty locale={locale} />;
+  if (!rows.length) {
+    const createLabels: Record<string, string> = {
+      tourism: "Add a tourism place",
+      health: "Add a health provider",
+      property: "List a property",
+    };
+    const createLabel = createLabels[section];
+    return createLabel ? <Empty locale={locale} createHref={`/${section}/new`} createLabel={createLabel} /> : <Empty locale={locale} />;
+  }
   return grid(locale, rows, (item) => ({ href: `/${section}/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || item.biography || ""), meta: section === "notices" ? (item.expires_at ? `Valid until ${String(item.expires_at).slice(0, 16)}` : "No expiry recorded") : item.price_cents ? formatRand(item.price_cents) : undefined }));
 }
 

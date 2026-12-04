@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { localePath, t } from "@/lib/i18n";
-import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
+import { Field, HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
-import { deleteAction, deskAction, exportAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction } from "@/server/actions";
+import { PaystackPayForm } from "@/components/paystack-pay";
+import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction, viewingRespondAction } from "@/server/actions";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
 import { listOAuthProviders } from "@/server/oauth";
@@ -16,8 +17,10 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
+import { getMyPayoutBankProfile, listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments, payoutBalanceSummary } from "@/server/payments";
+import { listJobAlerts, listOwnerViewingRequests } from "@/server/platform";
 
-const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "events", "courses", "rewards", "advertisements"];
+const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
 
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ locale: string; tab?: string[] }>; searchParams: Promise<{ error?: string; notice?: string; conversation?: string }> }) {
   const { locale, tab } = await params;
@@ -29,7 +32,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   return (
     <div className="account-shell">
       <nav className="glass-card space-y-3 p-3 text-sm" aria-label="Account">
-        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "events", "courses", "rewards", "advertisements"]]] as const).map(([label, items]) => (
+        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"]]] as const).map(([label, items]) => (
           <div key={label}>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{label}</p>
             {items.map((item) => <Link key={item} className={item === active ? "nav-link font-bold text-emerald" : "nav-link"} href={localePath(locale, `/account/${item === "overview" ? "" : item}`)} aria-current={item === active ? "page" : undefined}>{item}</Link>)}
@@ -64,11 +67,14 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
           </div>
         ) : null}
         {active === "deletion" ? <form action={deleteAction} className="max-w-md space-y-3"><HiddenLocale locale={locale} /><p className="text-sm">This closes the account, ends every session, removes the password and replaces the public name with “Deleted user”. Posts can remain under that name. Orders and payment records stay for the legal record. This cannot be undone.</p><Field label="Type DELETE"><input name="confirm" required className={control} autoComplete="off" /></Field>{user.hasPassword ? <Field label={t(locale, "password")}><input type="password" name="password" required className={control} /></Field> : <p className="text-sm">This account has no password. The signed-in session and the word DELETE are the confirmation.</p>}<button className={button}>{t(locale, "delete.account")}</button></form> : null}
-        {active === "listings" ? <List sql="SELECT id, title, listing_status as status FROM products WHERE seller_id = ?" userId={user.id} /> : null}
+        {active === "listings" ? <ListingsTab locale={locale} userId={user.id} /> : null}
         {active === "applications" ? <Applications locale={locale} userId={user.id} /> : null}
         {active === "orders" ? <Orders locale={locale} userId={user.id} /> : null}
+        {active === "seller" ? <SellerStatement locale={locale} userId={user.id} /> : null}
+        {active === "billing" ? <Billing locale={locale} userId={user.id} /> : null}
+        {active === "alerts" ? <JobAlerts locale={locale} userId={user.id} /> : null}
         {active === "events" ? <List sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
-        {active === "courses" ? <List sql="SELECT course_id as id, enrolment_status as title, enrolment_status as status FROM course_enrolments WHERE user_id = ?" userId={user.id} /> : null}
+        {active === "courses" ? <Courses locale={locale} userId={user.id} /> : null}
         {active === "rewards" ? <Rewards locale={locale} userId={user.id} /> : null}
         {active === "advertisements" ? <Advertisements locale={locale} userId={user.id} /> : null}
       </div>
@@ -87,6 +93,12 @@ function Advertisements({ locale, userId }: { locale: string; userId: string }) 
           <h2 className="font-serif text-2xl">{String(item.title)}</h2>
           <p className="text-sm">{String(item.approval_status)} · {String(item.payment_status)} · {String(item.start_date)} – {String(item.end_date)}</p>
           <p className="text-sm">{t(locale, "impressions")}: {String(item.impressions)} · {t(locale, "clicks")}: {String(item.clicks)}</p>
+          {String(item.payment_status) === "unpaid" ? (
+            <div className="mt-3">
+              <p className="mb-2 text-sm text-muted">This campaign stays unpaid until the payment provider confirms the charge.</p>
+              <PaystackPayForm locale={locale} referenceType="campaign" referenceId={String(item.id)} returnPath="/account/advertisements" />
+            </div>
+          ) : null}
         </article>
       ))}
     </div>
@@ -121,6 +133,7 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
         <p>Content owner account · {verified ? "Email verified." : "Email not verified yet."}</p>
         <p className="max-w-2xl text-sm">This login is for people who keep the public website informative — headlines, department stories and page updates. Open your content desk to publish.</p>
         <div className="flex flex-wrap gap-2 text-sm">
+          <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
           <Link className={`${button}`} href={localePath(locale, "/department")}>Open content desk</Link>
           {roles.some((role) => ["administrator", "editor", "moderator"].includes(role)) ? <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/admin")}>Admin</Link> : null}
           <Link className="rounded-full border px-3 py-1" href={localePath(locale)}>Preview public site</Link>
@@ -134,10 +147,13 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
     <div className="space-y-4">
       <p>Rustenburg Today ID · {verified ? "Email verified." : "Email not verified yet."}</p>
       <div className="flex flex-wrap gap-2 text-sm">
+        <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community/new")}>Write a post</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/tickets")}>Tickets</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/education")}>Education</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/property")}>Property</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/safetrack")}>SafeTrack</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/plans")}>Plans</Link>
       </div>
       <p>{t(locale, "points")}: {pointsBalance(userId)}</p>
       <p className="text-sm">{roles.join(", ")}</p>
@@ -319,15 +335,345 @@ function Messages({ locale, userId, conversation }: { locale: string; userId: st
 
 function Orders({ locale, userId }: { locale: string; userId: string }) {
   const rows = all<{ id: string; payment_status: string; order_status: string; side: string }>("SELECT id, payment_status, order_status, CASE WHEN buyer_id = ? THEN 'buyer' ELSE 'seller' END as side FROM marketplace_orders WHERE buyer_id = ? OR seller_id = ? ORDER BY created_at DESC", userId, userId, userId);
-  if (!rows.length) return <p>Nothing here yet.</p>;
+  if (!rows.length) {
+    return (
+      <div className="space-y-3">
+        <p>Nothing here yet.</p>
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+            Open seller payout statement
+          </Link>
+        </p>
+      </div>
+    );
+  }
   return (
-    <ul className="space-y-2">{rows.map((row) => (
-      <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
-        <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
-        <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
-        {row.payment_status === "unpaid" && row.order_status === "placed" ? <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form> : null}
-      </li>
-    ))}</ul>
+    <div className="space-y-3">
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+          Open seller payout statement
+        </Link>
+      </p>
+      <ul className="space-y-2">{rows.map((row) => (
+        <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5 space-y-2">
+          <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
+          <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
+          {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
+            <div className="flex flex-wrap gap-2">
+              <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
+              <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
+            </div>
+          ) : null}
+          {row.side === "seller" && row.payment_status === "paid" ? (
+            <form action={orderAction} className="flex flex-wrap items-center gap-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="intent" value="fulfil" />
+              <input type="hidden" name="id" value={row.id} />
+              <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
+                <option value="collection_ready">Collection ready</option>
+                <option value="shipped">Shipped</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button className={button}>Update fulfilment</button>
+            </form>
+          ) : null}
+        </li>
+      ))}</ul>
+    </div>
+  );
+}
+
+function payoutStatusLabel(status: string): string {
+  if (status === "owed") return "owed · scheduled for offline bank transfer";
+  if (status === "paid_offline") return "paid offline";
+  if (status === "transfer_pending") return "provider transfer pending (not offline)";
+  if (status === "transfer_success") return "provider transfer success";
+  if (status === "transfer_failed") return "provider transfer failed";
+  return status;
+}
+
+function SellerStatement({ locale, userId }: { locale: string; userId: string }) {
+  const rows = listBeneficiaryPayoutObligations(userId);
+  const bank = getMyPayoutBankProfile(userId);
+  const balance = payoutBalanceSummary(userId);
+  return (
+    <div className="space-y-4">
+      <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
+      <p className="text-sm text-muted">
+        Read-only ledger after verified marketplace or ticket payments. Lines stay owed (scheduled for offline settlement) until an administrator marks paid_offline after a manual bank transfer.
+        Bank transfer is offline until a provider payout product (for example Paystack Transfer) exists — this page cannot auto-pay your bank account.
+      </p>
+      <p className="text-sm">
+        Currently owed (net): <Money cents={balance.owedNetCents} /> · {balance.owedCount} open obligation
+        {balance.owedCount === 1 ? "" : "s"} · paid offline historically: <Money cents={balance.paidOfflineNetCents} />
+      </p>
+      <p className="text-sm text-muted">{balance.offlineEligibilityReason}</p>
+      <p className="text-sm text-muted">{balance.transferProviderReason}</p>
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/account/billing")}>
+          Billing
+        </Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/account/orders")}>
+          Orders
+        </Link>
+      </p>
+      <section className="space-y-3 rounded-2xl bg-white p-4 dark:bg-white/5">
+        <h3 className="font-serif text-xl">Payout bank details</h3>
+        <p className="text-sm text-muted">
+          Stored for offline EFT and future Transfer readiness. Saving a profile does not create a Paystack recipient and does not move money.
+        </p>
+        {bank ? (
+          <p className="text-sm">
+            On file: {bank.account_name} · {bank.bank_name}
+            {bank.bank_code ? ` · code ${bank.bank_code}` : ""} · ****{bank.account_last4}
+            {" · "}
+            {bank.kyc_status === "reviewed_offline" ? "reviewed offline for EFT" : "unverified (seller-entered only)"}
+          </p>
+        ) : (
+          <p className="text-sm">No bank profile on file yet.</p>
+        )}
+        <form action={orderAction} className="grid max-w-lg gap-3">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="payout_bank" />
+          <Field label="Account holder name">
+            <input name="accountName" required defaultValue={bank?.account_name || ""} className={control} autoComplete="name" />
+          </Field>
+          <Field label="Bank name">
+            <input name="bankName" required defaultValue={bank?.bank_name || ""} className={control} placeholder="e.g. Absa, FNB, Capitec" />
+          </Field>
+          <Field label="Bank code (optional, for future Transfer)">
+            <input name="bankCode" defaultValue={bank?.bank_code || ""} className={control} inputMode="numeric" placeholder="Branch / Paystack bank code" />
+          </Field>
+          <Field label="Account number">
+            <input name="accountNumber" required defaultValue={bank?.account_number || ""} className={control} inputMode="numeric" autoComplete="off" />
+          </Field>
+          <button className={button}>{bank ? "Update bank details" : "Save bank details"}</button>
+        </form>
+      </section>
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={row.id} className="space-y-1 rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              <p>
+                {row.reference_type} · {payoutStatusLabel(row.status)}
+              </p>
+              <p>
+                Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net <Money cents={row.net_cents} />
+              </p>
+              <p className="text-muted">
+                {row.created_at.slice(0, 19).replace("T", " ")}
+                {row.notes ? ` · ${row.notes}` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No payout obligations on this account yet.</p>
+      )}
+    </div>
+  );
+}
+
+function Billing({ locale, userId }: { locale: string; userId: string }) {
+  const rows = listUserPayments(userId);
+  const subscriptions = all<{ id: string; name: string; status: string; amount_cents: number; period_end: string | null; billing_interval: string | null }>(
+    `SELECT s.id, p.name, s.status, s.amount_cents, s.period_end, s.billing_interval
+     FROM business_subscriptions s
+     JOIN commercial_plans p ON p.code = s.plan_code
+     WHERE s.user_id = ?
+     ORDER BY s.created_at DESC`,
+    userId,
+  );
+  const payouts = listBeneficiaryPayoutObligations(userId);
+  const payoutCsv = listMyPayoutObligationsCsv(userId);
+  const payoutCsvHref = `data:text/csv;charset=utf-8,${encodeURIComponent(payoutCsv)}`;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Payment history from verified and pending records on your account. This page cannot invent or mark payments.</p>
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/plans")}>Open plans</Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/my")}>My Rustenburg</Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/account/seller")}>Full seller / organiser statement</Link>
+        {" · "}
+        <a className="font-semibold" href={payoutCsvHref} download="seller-payout-statement.csv">
+          Download statement CSV
+        </a>
+      </p>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Subscriptions</h2>
+        <p className="text-sm text-muted">Plan period end dates come from verified payment fulfilment. Unpaid plans have no period yet.</p>
+        {subscriptions.length ? (
+          <ul className="space-y-2">
+            {subscriptions.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                {row.name} · {row.status} · <Money cents={row.amount_cents} />
+                {row.billing_interval ? ` · ${row.billing_interval}` : ""}
+                {row.period_end ? (
+                  <span className="block text-muted">Period ends {row.period_end.slice(0, 10)}</span>
+                ) : (
+                  <span className="block text-muted">No period end on file</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">No subscription on this account yet.</p>
+        )}
+      </section>
+      <section className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+        <h2 className="font-serif text-2xl">Pay history</h2>
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              {row.reference_type} · {row.status} · <Money cents={row.amount_cents} /> · {row.provider}
+              <span className="block text-muted">{row.created_at.slice(0, 19).replace("T", " ")}{row.verified_at ? ` · verified ${row.verified_at.slice(0, 19).replace("T", " ")}` : ""}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No payment records on this account yet.</p>
+      )}
+      </section>
+      <section className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+        <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
+        <p className="text-sm text-muted">
+          Owed lines are scheduled for offline bank transfer only. Nothing here triggers an automatic Paystack Transfer.
+        </p>
+        {payouts.length ? (
+          <ul className="space-y-2">
+            {payouts.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                {row.reference_type} · {payoutStatusLabel(row.status)} · gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net <Money cents={row.net_cents} />
+                <span className="block text-muted">{row.created_at.slice(0, 19).replace("T", " ")}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">No seller or organiser payout lines yet.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ListingsTab({ locale, userId }: { locale: string; userId: string }) {
+  const products = all<{ id: string; title: string; status: string }>(
+    "SELECT id, title, listing_status as status FROM products WHERE seller_id = ?",
+    userId,
+  );
+  const properties = all<{ id: string; title: string; status: string }>(
+    "SELECT id, title, status FROM properties WHERE owner_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC",
+    userId,
+  );
+  const viewings = listOwnerViewingRequests(userId, 20);
+  return (
+    <div className="space-y-6">
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Marketplace listings</h2>
+        {products.length ? (
+          <ul className="space-y-2">
+            {products.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+                {row.title} · {row.status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No marketplace products yet.</p>
+        )}
+      </section>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Property listings</h2>
+        {properties.length ? (
+          <ul className="space-y-2">
+            {properties.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+                {row.title} · {row.status}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No property listings yet.</p>
+        )}
+      </section>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Viewing requests</h2>
+        {viewings.length ? (
+          <ul className="space-y-3">
+            {viewings.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                <p>
+                  {row.property_title} · {row.status} · {row.requested_for}
+                </p>
+                {row.note ? <p className="text-muted">{row.note}</p> : null}
+                {row.status === "requested" ? (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <form action={viewingRespondAction}>
+                      <HiddenLocale locale={locale} />
+                      <input type="hidden" name="return" value="/account/listings" />
+                      <input type="hidden" name="id" value={row.id} />
+                      <input type="hidden" name="status" value="scheduled" />
+                      <button className={button}>Mark scheduled</button>
+                    </form>
+                    <form action={viewingRespondAction}>
+                      <HiddenLocale locale={locale} />
+                      <input type="hidden" name="return" value="/account/listings" />
+                      <input type="hidden" name="id" value={row.id} />
+                      <input type="hidden" name="status" value="declined" />
+                      <button className={button}>Decline</button>
+                    </form>
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No viewing requests on your properties yet.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function JobAlerts({ locale, userId }: { locale: string; userId: string }) {
+  const alerts = listJobAlerts(userId);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted">Save a keyword watch for vacancies. Matching published jobs notify you in-app.</p>
+      <form action={jobAlertAction} className="flex flex-wrap gap-2">
+        <HiddenLocale locale={locale} />
+        <input type="hidden" name="return" value="/account/alerts" />
+        <input type="hidden" name="intent" value="create" />
+        <input name="query" required placeholder="Keywords, such as mining" className={control} />
+        <button className={button}>Save job alert</button>
+      </form>
+      {alerts.length ? (
+        <ul className="space-y-2">
+          {alerts.map((alert) => (
+            <li key={alert.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              <span>
+                {alert.query} · {alert.enabled ? "on" : "off"} · {alert.createdAt.slice(0, 10)}
+              </span>
+              {alert.enabled ? (
+                <form action={jobAlertAction}>
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="return" value="/account/alerts" />
+                  <input type="hidden" name="intent" value="disable" />
+                  <input type="hidden" name="id" value={alert.id} />
+                  <button className={button}>Turn off</button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No job alerts yet.</p>
+      )}
+    </div>
   );
 }
 
@@ -335,6 +681,43 @@ function List({ sql, userId }: { sql: string; userId: string }) {
   const rows = all<Record<string, unknown>>(sql, userId);
   if (!rows.length) return <p>Nothing here yet.</p>;
   return <ul className="space-y-2">{rows.map((row) => <li key={String(row.id)} className="rounded-2xl bg-white p-3 dark:bg-white/5">{String(row.title)} · {String(row.status)}</li>)}</ul>;
+}
+
+function Courses({ locale, userId }: { locale: string; userId: string }) {
+  const rows = all<{ id: string; course_id: string; enrolment_status: string; title: string | null; price_cents: number | null }>(
+    `SELECT e.id, e.course_id, e.enrolment_status, c.title, c.price_cents
+     FROM course_enrolments e
+     LEFT JOIN courses c ON c.id = e.course_id
+     WHERE e.user_id = ?
+     ORDER BY e.created_at DESC`,
+    userId,
+  );
+  if (!rows.length) return <p>Nothing here yet.</p>;
+  return (
+    <ul className="space-y-2">
+      {rows.map((row) => (
+        <li key={row.id} className="space-y-2 rounded-2xl bg-white p-3 dark:bg-white/5">
+          <p>
+            {row.title || row.course_id} · {row.enrolment_status}
+            {row.price_cents != null && row.price_cents > 0 ? (
+              <>
+                {" "}
+                · <Money cents={row.price_cents} />
+              </>
+            ) : null}
+          </p>
+          {row.enrolment_status === "pending_payment" ? (
+            <div className="space-y-2">
+              <p className="text-sm text-muted">
+                Enrolment stays pending until the payment provider confirms the charge. This page cannot mark it paid.
+              </p>
+              <PaystackPayForm locale={locale} referenceType="course" referenceId={row.id} returnPath="/account/courses" />
+            </div>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 function SecurityTab({

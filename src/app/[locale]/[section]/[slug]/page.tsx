@@ -16,7 +16,7 @@ import { getCourse, getCreatorPost, getRecord, listEvents, listFixtures, listMen
 import { get, all } from "@/server/db";
 import { storyIsFollowed } from "@/server/alerts";
 import { currentUser } from "@/server/session";
-import { applyAction, attendAction, bookmarkAction, certificateAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
+import { applyAction, attendAction, bookmarkAction, cartAction, certificateAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
 
 function TrackStory({ locale, kind, id, back, on }: { locale: string; kind: string; id: string; back: string; on: boolean }) {
   return (
@@ -225,6 +225,7 @@ export default async function DetailPage({
         {user ? <div className="mt-4 flex flex-wrap gap-2">{(["like", "useful", "support"] as const).map((kind) => { const mine = post.reaction === kind; const count = Number((post.reactionCounts as Record<string, number> | undefined)?.[kind] || 0); const label = mine ? (kind === "like" ? "Liked" : kind === "useful" ? "Marked useful" : "Supported") : (kind === "like" ? "Like" : kind === "useful" ? "Useful" : "Support"); return <form key={kind} action={reactionAction}><HiddenLocale locale={locale} /><input type="hidden" name="id" value={slug} /><input type="hidden" name="return" value={back} /><button className={button} name="reaction" value={kind} aria-pressed={mine}>{label}{count ? ` · ${count}` : ""}</button></form>; })}</div> : null}
         <CommentBox locale={locale} kind="post" id={slug} back={back} user={Boolean(user)} />
         <ul className="mt-4 space-y-2">{(post.comments as Array<{ id: string; parent_id: string | null; body: string; display_name: string }>).map((comment) => <li key={comment.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">{comment.parent_id ? <span className="text-xs uppercase">Reply</span> : null}<p><strong>{comment.display_name}</strong> {comment.body}</p>{user ? <form action={commentAction} className="mt-2 flex gap-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="post" /><input type="hidden" name="id" value={slug} /><input type="hidden" name="parent" value={comment.id} /><input type="hidden" name="return" value={back} /><input name="body" required className={control} placeholder="Reply" /><button className={button}>Reply</button></form> : null}</li>)}</ul>
+        <ReportBox locale={locale} type="post" id={String(post.id)} back={back} user={Boolean(user)} />
       </article>
     );
   }
@@ -251,14 +252,56 @@ export default async function DetailPage({
   if (section === "marketplace") {
     const product = getProduct(slug);
     if (!product) notFound();
+    const reviews = (product.reviews as Array<{ id?: string; rating: number; body: string; created_at: string; display_name: string }>) || [];
     return (
       <div>
-        <Notice error={query.error} notice={query.notice} />
+        <Notice error={query.error} notice={query.notice === "reviewed" ? "Review saved." : query.notice} />
         <PageIntro locale={locale} title={String(product.title)} summary={String(product.description)} disclaimer={t(locale, "disclaimer.payments")} />
         <p className="font-serif text-3xl"><Money cents={Number(product.price_cents)} /></p>
         <div className="mt-4 grid gap-3">{(product.images as Array<{ image_url: string }>).map((image) => <Still key={image.image_url} src={image.image_url} alt={String(product.title)} />)}</div>
         {user ? <form action={orderAction} className="mt-4 max-w-md space-y-3"><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="slug" value={slug} /><Field label={t(locale, "price")}><input className={control} name="quantity" defaultValue="1" /></Field><button className={button}>{t(locale, "order")}</button></form> : <Link href={localePath(locale, "/auth/sign-in")}>{t(locale, "signIn")}</Link>}
+        {user ? (
+          <form action={cartAction} className="mt-3 flex flex-wrap items-end gap-2">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="add" />
+            <input type="hidden" name="product" value={String(product.id)} />
+            <input type="hidden" name="return" value={`/marketplace/${slug}`} />
+            <Field label="Qty"><input className={control} name="quantity" type="number" min={1} max={20} defaultValue="1" /></Field>
+            <button className={button}>Add to cart</button>
+            <Link className="text-sm font-semibold" href={localePath(locale, "/cart")}>View cart</Link>
+          </form>
+        ) : null}
         {user ? <form action={enquiryAction} className="mt-4 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="product" /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="return" value={localePath(locale, `/marketplace/${slug}`)} /><textarea name="message" className={control} required placeholder={t(locale, "description")} /><button className={button}>{t(locale, "send")}</button></form> : null}
+        <section className="mt-6 space-y-3">
+          <h2 className="font-serif text-2xl">Reviews</h2>
+          {reviews.length ? (
+            <ul className="space-y-2">
+              {reviews.map((review) => (
+                <li key={String(review.id || `${review.display_name}-${review.created_at}`)} className="rounded-2xl bg-white/60 px-4 py-3 text-sm">
+                  <p className="font-semibold">{review.rating}/5 · {review.display_name}</p>
+                  <p className="mt-1 whitespace-pre-wrap">{review.body}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted">No reviews yet. Buyers can leave one after a paid order.</p>
+          )}
+          {user ? (
+            <form action={orderAction} className="max-w-xl space-y-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="intent" value="review" />
+              <input type="hidden" name="id" value={String(product.id)} />
+              <input type="hidden" name="slug" value={slug} />
+              <Field label="Rating 1–5">
+                <input className={control} name="rating" type="number" min={1} max={5} required defaultValue={5} />
+              </Field>
+              <Field label="Review">
+                <textarea className={control} name="body" required rows={3} placeholder="How was this purchase?" />
+              </Field>
+              <button className={button}>Submit review</button>
+            </form>
+          ) : null}
+        </section>
       </div>
     );
   }
@@ -298,7 +341,7 @@ export default async function DetailPage({
     const event = listEvents().find((item) => item.slug === slug || item.id === slug);
     if (!event) notFound();
     const types = all<{ id: string; ticket_type: string; price_cents: number; capacity: number; reserved_count: number }>("SELECT id, ticket_type, price_cents, capacity, reserved_count FROM event_tickets WHERE event_id = ?", event.id);
-    return <div><Notice error={query.error} /><PageIntro locale={locale} title={String(event.title)} summary={String(event.description)} /><p><When locale={locale} value={String(event.start_at)} /> · {String(event.venue || "")}</p>{types.length ? <ul className="mt-4 space-y-2">{types.map((ticket) => <li key={ticket.id} className="text-sm">{ticket.ticket_type} · <Money cents={ticket.price_cents} />{ticket.capacity ? ` · ${Math.max(ticket.capacity - ticket.reserved_count, 0)} listed as available` : ""}</li>)}</ul> : <p className="mt-3 text-sm">No ticket type is listed. Registering interest is not a ticket.</p>}{user && types.length ? <form action={ticketOrderAction} className="mt-4 flex flex-wrap gap-2"><HiddenLocale locale={locale} /><select name="ticket" className={control}>{types.map((ticket) => <option key={ticket.id} value={ticket.id}>{ticket.ticket_type}</option>)}</select><input name="quantity" type="number" min={1} max={8} defaultValue={1} className="w-20 rounded-full border px-3 py-2" /><button className={button}>Reserve unpaid</button></form> : null}<div className="mt-4 flex flex-wrap gap-3">{user ? <form action={attendAction}><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="slug" value={slug} /><button className={button}>{t(locale, "register.event")}</button></form> : null}{user ? <form action={bookmarkAction}><HiddenLocale locale={locale} /><input type="hidden" name="type" value="event" /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="return" value={localePath(locale, `/events/${slug}`)} /><button className={button}>{t(locale, "bookmark")}</button></form> : null}</div></div>;
+    return <div><Notice error={query.error} /><PageIntro locale={locale} title={String(event.title)} summary={String(event.description)} /><p><When locale={locale} value={String(event.start_at)} /> · {String(event.venue || "")}</p>{types.length ? <ul className="mt-4 space-y-2">{types.map((ticket) => <li key={ticket.id} className="text-sm">{ticket.ticket_type} · <Money cents={ticket.price_cents} />{ticket.capacity ? ` · ${Math.max(ticket.capacity - ticket.reserved_count, 0)} listed as available` : ""}</li>)}</ul> : <p className="mt-3 text-sm">No ticket type is listed. Registering interest is not a ticket.</p>}{user && types.length ? <form action={ticketOrderAction} className="mt-4 flex flex-wrap gap-2"><HiddenLocale locale={locale} /><select name="ticket" className={control}>{types.map((ticket) => <option key={ticket.id} value={ticket.id}>{ticket.ticket_type}</option>)}</select><input name="quantity" type="number" min={1} max={8} defaultValue={1} title="Group bookings are limited to 8 tickets" aria-label="Quantity, max group size 8" className="w-20 rounded-full border px-3 py-2" /><input name="group_name" placeholder="Group name (optional)" className="w-44 rounded-full border px-3 py-2" /><button className={button}>Reserve unpaid</button></form> : null}<div className="mt-4 flex flex-wrap gap-3">{user ? <form action={attendAction}><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="slug" value={slug} /><button className={button}>{t(locale, "register.event")}</button></form> : null}{user ? <form action={bookmarkAction}><HiddenLocale locale={locale} /><input type="hidden" name="type" value="event" /><input type="hidden" name="id" value={String(event.id)} /><input type="hidden" name="return" value={localePath(locale, `/events/${slug}`)} /><button className={button}>{t(locale, "bookmark")}</button></form> : null}</div></div>;
   }
   if (section === "creators") {
     const post = getCreatorPost(slug);
@@ -325,7 +368,14 @@ export default async function DetailPage({
       {record.goal_cents ? <p>{t(locale, "pledge")}: <Money cents={Number(record.goal_cents)} /></p> : null}
       {section === "food" ? <Menu placeId={slug} locale={locale} owner={user?.id === record.owner_id} /> : null}
       {section === "sports" ? <Club teamId={slug} teamName={String(record.name)} locale={locale} owner={user?.id === record.owner_id} /> : null}
-      <RecordActions locale={locale} section={section} id={slug} user={Boolean(user)} />
+      <RecordActions
+        locale={locale}
+        section={section}
+        id={slug}
+        user={Boolean(user)}
+        owner={user?.id === record.owner_id}
+        featured={Number(record.featured || 0) === 1}
+      />
     </div>
   );
 }
@@ -367,7 +417,21 @@ function ReportBox({ locale, type, id, back, user }: { locale: string; type: str
   return <form action={reportAction} className="mt-6 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="type" value={type} /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><Field label={t(locale, "report.reason")}><input name="reason" className={control} required /></Field><button className={button}>{t(locale, "report")}</button></form>;
 }
 
-function RecordActions({ locale, section, id, user }: { locale: string; section: string; id: string; user: boolean }) {
+function RecordActions({
+  locale,
+  section,
+  id,
+  user,
+  owner = false,
+  featured = false,
+}: {
+  locale: string;
+  section: string;
+  id: string;
+  user: boolean;
+  owner?: boolean;
+  featured?: boolean;
+}) {
   if (!user && section === "property") return <p className="mt-4 text-sm"><Link href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in to request a viewing or a stay.</Link></p>;
   if (!user) return null;
   const back = localePath(locale, `/${section}/${id}`);
@@ -378,6 +442,17 @@ function RecordActions({ locale, section, id, user }: { locale: string; section:
   if (section === "deals") return <form action={simpleAction} className="mt-4"><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="save-deal" /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} /><button className={button}>{t(locale, "bookmark")}</button></form>;
   if (section === "property" && user) return (
     <div className="mt-4 space-y-3">
+      {owner ? (
+        <form action={propertyVisitAction} className="flex flex-wrap items-center gap-2">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="feature" />
+          <input type="hidden" name="id" value={id} />
+          <input type="hidden" name="return" value={back} />
+          <input type="hidden" name="featured" value={featured ? "0" : "1"} />
+          <button className={button}>{featured ? "Remove featured listing" : "Feature this listing"}</button>
+          <span className="text-sm text-muted">{featured ? "Currently featured." : "Needs Growth business plan, feature_property, or admin."}</span>
+        </form>
+      ) : null}
       <form action={propertyVisitAction} className="flex flex-wrap gap-2">
         <HiddenLocale locale={locale} /><input type="hidden" name="id" value={id} /><input type="hidden" name="return" value={back} />
         <input type="datetime-local" name="when" required className={control} /><input name="note" placeholder="Note" className={control} /><button className={button}>Request a viewing</button>

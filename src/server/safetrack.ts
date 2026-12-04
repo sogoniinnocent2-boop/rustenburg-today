@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomInt } 
 import { ageFromDob } from "@/lib/text";
 import type { SessionUser } from "./auth";
 import { assertActive } from "./auth";
+import { familySlotLimit } from "./commercial";
 import { sessionSecret } from "./crypto";
 import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
@@ -73,6 +74,40 @@ function member(householdId: string, userId: string): { id: string } {
   return row;
 }
 
+function householdCreatedBy(householdId: string): string {
+  const row = get<{ created_by: string }>("SELECT created_by FROM st_households WHERE id = ?", householdId);
+  if (!row) throw new AppError(404, "Household not found");
+  return row.created_by;
+}
+
+function householdMemberCount(householdId: string): number {
+  return Number(
+    get<{ c: number }>("SELECT COUNT(*) as c FROM st_members WHERE household_id = ? AND membership_status = 'active'", householdId)?.c ?? 0,
+  );
+}
+
+function householdPendingInviteCount(householdId: string): number {
+  return Number(
+    get<{ c: number }>("SELECT COUNT(*) as c FROM st_invitations WHERE household_id = ? AND status = 'pending'", householdId)?.c ?? 0,
+  );
+}
+
+/** Enforce the household owner's family_slots entitlement before invite or join. */
+function assertFamilySlotAvailable(householdId: string, mode: "invite" | "join"): void {
+  const ownerId = householdCreatedBy(householdId);
+  const limit = familySlotLimit(ownerId);
+  if (limit <= 0) {
+    throw new AppError(403, "A family plan with available household slots is required before inviting or adding members");
+  }
+  const members = householdMemberCount(householdId);
+  if (mode === "join") {
+    if (members >= limit) throw new AppError(403, "This household has reached its family slot limit");
+    return;
+  }
+  const reserved = members + householdPendingInviteCount(householdId);
+  if (reserved >= limit) throw new AppError(403, "This household has reached its family slot limit");
+}
+
 export function createHousehold(user: SessionUser, name: string): string {
   adult(user);
   if (name.trim().length < 2 || name.trim().length > 80) throw new AppError(400, "Give the household a short name");
@@ -90,6 +125,7 @@ export function inviteAdult(user: SessionUser, householdId: string, email: strin
   adult(user);
   member(householdId, user.id);
   if (!/^[^\s@]+@[^\s@]+$/.test(email)) throw new AppError(400, "Enter the adult's account email");
+  assertFamilySlotAvailable(householdId, "invite");
   const id = newId();
   run("INSERT INTO st_invitations (id, household_id, email, invited_by, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)", id, householdId, email.trim().toLowerCase(), user.id, new Date().toISOString());
   audit(user.id, "household.invite", "invitation", id, "allowed");
@@ -103,6 +139,7 @@ export function acceptInvite(user: SessionUser, invitationId: string): void {
   const account = get<{ email: string }>("SELECT email FROM users WHERE id = ?", user.id);
   if (!account || account.email.toLowerCase() !== invite.email) throw new AppError(403, "This invitation is for a different account");
   if (get("SELECT id FROM st_members WHERE household_id = ? AND user_id = ? AND membership_status = 'active'", invite.household_id, user.id)) throw new AppError(409, "You are already in this household");
+  assertFamilySlotAvailable(invite.household_id, "join");
   const stamp = new Date().toISOString();
   transaction(() => {
     run("UPDATE st_invitations SET status = 'accepted' WHERE id = ?", invite.id);
@@ -528,6 +565,44 @@ export function fileConcern(user: SessionUser, body: string): string {
   return id;
 }
 
+export type HouseholdSlotUsage = {
+  household_id: string;
+  household_name: string;
+  members: number;
+  pending_invites: number;
+  reserved: number;
+  slot_limit: number;
+  slots_remaining: number;
+  owner_user_id: string;
+  viewer_is_owner: boolean;
+};
+
+/** Active members + pending invites against the household owner's family_slots entitlement. */
+export function householdSlotUsage(user: SessionUser, householdId: string): HouseholdSlotUsage {
+  assertActive(user);
+  member(householdId, user.id);
+  const home = get<{ id: string; name: string; created_by: string }>(
+    "SELECT id, name, created_by FROM st_households WHERE id = ?",
+    householdId,
+  );
+  if (!home) throw new AppError(404, "Household not found");
+  const members = householdMemberCount(householdId);
+  const pending = householdPendingInviteCount(householdId);
+  const reserved = members + pending;
+  const limit = familySlotLimit(home.created_by);
+  return {
+    household_id: home.id,
+    household_name: home.name,
+    members,
+    pending_invites: pending,
+    reserved,
+    slot_limit: limit,
+    slots_remaining: Math.max(limit - reserved, 0),
+    owner_user_id: home.created_by,
+    viewer_is_owner: home.created_by === user.id,
+  };
+}
+
 export function mySafety(user: SessionUser): {
   households: Array<{ id: string; name: string }>;
   grants: Array<{ id: string; grantee_user_id: string; display_name: string; permission: string; status: string }>;
@@ -535,10 +610,15 @@ export function mySafety(user: SessionUser): {
   dependants: Array<{ id: string; preferred_name: string; location_shared: number; authority_status: string; verification_status: string; relationship_type: string; guardian_id: string }>;
   invites: Array<{ id: string; name: string }>;
   incidents: Array<{ id: string; reference_code: string; incident_type: string; status: string; created_at: string }>;
+  familySlots: HouseholdSlotUsage | null;
 } {
   assertActive(user);
+  const households = all<{ id: string; name: string }>(
+    "SELECT h.id, h.name FROM st_households h JOIN st_members m ON m.household_id = h.id WHERE m.user_id = ? AND m.membership_status = 'active'",
+    user.id,
+  );
   return {
-    households: all("SELECT h.id, h.name FROM st_households h JOIN st_members m ON m.household_id = h.id WHERE m.user_id = ? AND m.membership_status = 'active'", user.id),
+    households,
     grants: all("SELECT g.id, g.grantee_user_id, p.display_name, g.permission, g.status FROM st_grants g JOIN profiles p ON p.user_id = g.grantee_user_id WHERE g.subject_user_id = ? ORDER BY g.created_at DESC", user.id),
     contacts: all("SELECT c.id, c.contact_user_id, p.display_name, c.kind FROM st_contacts c JOIN profiles p ON p.user_id = c.contact_user_id WHERE c.owner_user_id = ?", user.id),
     dependants: all(
@@ -549,6 +629,7 @@ export function mySafety(user: SessionUser): {
     ),
     invites: all("SELECT i.id, h.name FROM st_invitations i JOIN st_households h ON h.id = i.household_id JOIN users u ON lower(u.email) = i.email WHERE u.id = ? AND i.status = 'pending'", user.id),
     incidents: all("SELECT id, reference_code, incident_type, status, created_at FROM st_incidents WHERE initiated_by = ? OR subject_user_id = ? ORDER BY created_at DESC", user.id, user.id),
+    familySlots: households[0] ? householdSlotUsage(user, households[0].id) : null,
   };
 }
 

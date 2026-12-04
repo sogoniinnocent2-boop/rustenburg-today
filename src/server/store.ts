@@ -100,3 +100,9 @@ export function track(eventName: string, entityType: string | null, entityId: st
     new Date().toISOString(),
   );
 }
+
+/** Record a single page_view for analyticsSnapshot page-view counts. */
+export function logPageView(path: string, userId: string | null): void {
+  const clean = path.trim().slice(0, 240) || "/";
+  track("page_view", "page", clean, userId);
+}

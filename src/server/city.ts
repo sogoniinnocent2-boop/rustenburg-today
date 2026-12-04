@@ -8,6 +8,7 @@ import { ensureReady } from "./init";
 import { rejectRecruitmentFee } from "./citydesk";
 import { canPublishSection, sectionForModule } from "./departments";
 import { hasPermission, requirePermission } from "./permissions";
+import { notifyMatchingJobAlerts } from "./platform";
 import { audit, indexDocument, locationBySlug, removeIndex } from "./store";
 import { uniqueSlug } from "./editorial";
 
@@ -161,7 +162,8 @@ export function listRecords(key: string): Array<Record<string, unknown>> {
   ensureReady();
   const spec = moduleByKey(key);
   const health = spec.table === "health_providers" ? " AND review_status = 'approved'" : "";
-  return all(`SELECT * FROM ${spec.table} WHERE status = 'published'${health} AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 60`);
+  const order = key === "property" ? "featured DESC, created_at DESC" : "created_at DESC";
+  return all(`SELECT * FROM ${spec.table} WHERE status = 'published'${health} AND deleted_at IS NULL ORDER BY ${order} LIMIT 60`);
 }
 
 export function getRecord(key: string, id: string): Record<string, unknown> | null {
@@ -420,7 +422,27 @@ export function saveDeal(user: SessionUser, dealId: string): void {
   else run("INSERT INTO saved_deals (user_id, deal_id, created_at) VALUES (?, ?, ?)", user.id, dealId, new Date().toISOString());
 }
 
-export function createJob(user: SessionUser, input: { title: string; description: string; jobType: string; locationId?: string | null; closing?: string; applicationFee?: number | null }, options: { publish?: boolean } = {}): string {
+export const JOB_KINDS = ["job", "volunteer", "internship", "learnership", "apprenticeship", "bursary"] as const;
+export type JobKind = (typeof JOB_KINDS)[number];
+
+function normalizeJobKind(raw?: string | null): JobKind {
+  const value = (raw || "job").trim().toLowerCase();
+  return (JOB_KINDS as readonly string[]).includes(value) ? (value as JobKind) : "job";
+}
+
+export function createJob(
+  user: SessionUser,
+  input: {
+    title: string;
+    description: string;
+    jobType: string;
+    jobKind?: string | null;
+    locationId?: string | null;
+    closing?: string;
+    applicationFee?: number | null;
+  },
+  options: { publish?: boolean } = {},
+): string {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "jobs.create");
@@ -428,10 +450,25 @@ export function createJob(user: SessionUser, input: { title: string; description
   const goLive = Boolean(options.publish && canPublishSection(user, "jobs"));
   const id = newId();
   const stamp = new Date().toISOString();
-  run("INSERT INTO jobs (id, employer_id, title, description, job_type, location_id, closing_date, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, user.id, input.title.trim(), input.description.trim(), input.jobType, input.locationId || null, input.closing || null, goLive ? "published" : "pending", stamp, stamp);
+  const jobKind = normalizeJobKind(input.jobKind ?? input.jobType);
+  run(
+    "INSERT INTO jobs (id, employer_id, title, description, job_type, job_kind, location_id, closing_date, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id,
+    user.id,
+    input.title.trim(),
+    input.description.trim(),
+    input.jobType,
+    jobKind,
+    input.locationId || null,
+    input.closing || null,
+    goLive ? "published" : "pending",
+    stamp,
+    stamp,
+  );
   if (goLive) {
     indexDocument({ entityType: "job", entityId: id, language: "en", title: input.title.trim(), body: input.description.trim(), publishedAt: stamp });
     fanout("jobs", input.title.trim(), input.description.trim().slice(0, 180), `/jobs/${id}`, input.locationId || null);
+    notifyMatchingJobAlerts(id, input.title.trim(), input.description.trim());
   }
   return id;
 }
@@ -447,6 +484,7 @@ export function publishJob(user: SessionUser, id: string): void {
   run("UPDATE jobs SET status = 'published', updated_at = ? WHERE id = ?", new Date().toISOString(), id);
   indexDocument({ entityType: "job", entityId: id, language: "en", title: job.title, body: job.description, publishedAt: new Date().toISOString() });
   fanout("jobs", job.title, job.description.slice(0, 180), `/jobs/${id}`, job.location_id);
+  notifyMatchingJobAlerts(id, job.title, job.description);
 }
 
 export function applyToJob(user: SessionUser, jobId: string, coverLetter: string, cvUrl?: string): void {
@@ -469,14 +507,46 @@ export function saveCandidate(user: SessionUser, input: { headline?: string; ski
   );
 }
 
-export function listJobs(options: { withinDays?: number } = {}): Array<Record<string, unknown>> {
+export function listJobs(options: { withinDays?: number; kind?: string | null } = {}): Array<Record<string, unknown>> {
   ensureReady();
   const today = new Date().toISOString().slice(0, 10);
+  const kind = options.kind?.trim().toLowerCase() || null;
+  const kindFilter = kind && kind !== "all" && (JOB_KINDS as readonly string[]).includes(kind);
   if (options.withinDays && options.withinDays > 0) {
     const until = new Date(Date.now() + options.withinDays * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    return all("SELECT id, title, description, job_type, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND closing_date IS NOT NULL AND closing_date >= ? AND closing_date <= ? ORDER BY closing_date", today, until);
+    if (kindFilter) {
+      return all(
+        `SELECT id, title, description, job_type, job_kind, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id
+         FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND job_kind = ? AND closing_date IS NOT NULL AND closing_date >= ? AND closing_date <= ?
+         ORDER BY closing_date`,
+        kind,
+        today,
+        until,
+      );
+    }
+    return all(
+      `SELECT id, title, description, job_type, job_kind, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id
+       FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND closing_date IS NOT NULL AND closing_date >= ? AND closing_date <= ?
+       ORDER BY closing_date`,
+      today,
+      until,
+    );
   }
-  return all("SELECT id, title, description, job_type, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND (closing_date IS NULL OR closing_date >= ?) ORDER BY created_at DESC", today);
+  if (kindFilter) {
+    return all(
+      `SELECT id, title, description, job_type, job_kind, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id
+       FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND job_kind = ? AND (closing_date IS NULL OR closing_date >= ?)
+       ORDER BY created_at DESC`,
+      kind,
+      today,
+    );
+  }
+  return all(
+    `SELECT id, title, description, job_type, job_kind, salary_min_cents, salary_max_cents, closing_date, location_id, employer_id
+     FROM jobs WHERE status = 'published' AND deleted_at IS NULL AND (closing_date IS NULL OR closing_date >= ?)
+     ORDER BY created_at DESC`,
+    today,
+  );
 }
 
 export function listApplications(userId: string): Array<Record<string, unknown>> {

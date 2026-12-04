@@ -7,7 +7,8 @@ import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { requirePermission } from "./permissions";
 import { notify } from "./alerts";
-import { audit, rateLimit, setting } from "./store";
+import { effectivePaymentMode } from "./payments";
+import { audit, rateLimit } from "./store";
 
 export type DeskRow = {
   id: string;
@@ -144,7 +145,7 @@ export function fileDesk(
   let status = "published";
   if (spec.mode === "personal") status = "personal";
   else if (spec.mode === "hold" || user.isMinor) status = "pending";
-  else if (spec.mode === "income") status = setting("payment_mode", "disabled") === "disabled" ? "preview" : "unpaid";
+  else if (spec.mode === "income") status = effectivePaymentMode() === "disabled" ? "preview" : "unpaid";
   const id = newId();
   const stamp = new Date().toISOString();
   run(

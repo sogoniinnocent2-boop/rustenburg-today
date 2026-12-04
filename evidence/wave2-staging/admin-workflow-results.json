@@ -1,112 +1,112 @@
 {
   "environment": "local-isolated-temp-DATA_DIR",
-  "stagingDir": "C:\\Users\\cash\\AppData\\Local\\Temp\\rt-wave2-staging-9HpGek",
+  "stagingDir": "C:\\Users\\cash\\AppData\\Local\\Temp\\rt-wave2-staging-uErm9W",
   "productionTouched": false,
   "paymentProvider": "none",
   "cases": [
     {
       "caseId": "A1",
       "result": "PASS",
-      "articleId": "126b1016-ca91-4780-91f0-ba0b51983b01",
+      "articleId": "70ef20be-4ff7-4210-9b9d-5d7b478bd5ec",
       "status": "draft",
       "publicVisible": false,
-      "at": "2026-12-04T01:09:31.698Z"
+      "at": "2026-12-04T12:01:50.028Z"
     },
     {
       "caseId": "A2",
       "result": "PASS",
-      "articleId": "126b1016-ca91-4780-91f0-ba0b51983b01",
+      "articleId": "70ef20be-4ff7-4210-9b9d-5d7b478bd5ec",
       "edited": true,
-      "at": "2026-12-04T01:09:31.756Z"
+      "at": "2026-12-04T12:01:50.059Z"
     },
     {
       "caseId": "A3",
       "result": "PASS",
       "slug": "staging-water-project-briefing-in-tlhabane",
       "publicVisible": true,
-      "at": "2026-12-04T01:09:31.845Z"
+      "at": "2026-12-04T12:01:50.113Z"
     },
     {
       "caseId": "A4",
       "result": "PASS",
       "slug": "staging-water-project-briefing-in-tlhabane",
       "publicVisible": false,
-      "at": "2026-12-04T01:09:31.884Z"
+      "at": "2026-12-04T12:01:50.143Z"
     },
     {
       "caseId": "B1",
       "result": "PASS",
-      "businessId": "37605497-0b09-467f-976a-d1a0bf355837",
+      "businessId": "fad2e01e-76df-42f6-97e8-5ec31bfba8f8",
       "status": "pending",
-      "at": "2026-12-04T01:09:31.905Z"
+      "at": "2026-12-04T12:01:50.162Z"
     },
     {
       "caseId": "B2",
       "result": "PASS",
-      "businessId": "37605497-0b09-467f-976a-d1a0bf355837",
+      "businessId": "fad2e01e-76df-42f6-97e8-5ec31bfba8f8",
       "status": "published",
-      "at": "2026-12-04T01:09:31.937Z"
+      "at": "2026-12-04T12:01:50.186Z"
     },
     {
       "caseId": "B3",
       "result": "PASS",
       "publicListed": true,
       "slug": "staging-bojanala-traders",
-      "at": "2026-12-04T01:09:31.937Z"
+      "at": "2026-12-04T12:01:50.186Z"
     },
     {
       "caseId": "C1",
       "result": "PASS",
-      "jobId": "1bede829-a18e-48c8-95c2-9ef9b8560dec",
-      "at": "2026-12-04T01:09:31.968Z"
+      "jobId": "67bf6513-ac8a-4a7c-bda7-1ece48165663",
+      "at": "2026-12-04T12:01:50.217Z"
     },
     {
       "caseId": "C2",
       "result": "PASS",
-      "jobId": "1bede829-a18e-48c8-95c2-9ef9b8560dec",
+      "jobId": "67bf6513-ac8a-4a7c-bda7-1ece48165663",
       "publicListed": true,
-      "at": "2026-12-04T01:09:31.968Z"
+      "at": "2026-12-04T12:01:50.217Z"
     },
     {
       "caseId": "D1",
       "result": "PASS",
-      "eventId": "cd807bb2-a1dc-45e4-9f8c-88f8b6dfe6a4",
-      "at": "2026-12-04T01:09:31.997Z"
+      "eventId": "dfaa6d44-324f-4e06-87a0-93863ec556ea",
+      "at": "2026-12-04T12:01:50.242Z"
     },
     {
       "caseId": "D2",
       "result": "PASS",
       "slug": "staging-community-market",
       "publicListed": true,
-      "at": "2026-12-04T01:09:31.997Z"
+      "at": "2026-12-04T12:01:50.242Z"
     },
     {
       "caseId": "E1",
       "result": "PASS",
-      "campaignId": "23644672-082a-4abc-8e7c-d723746bd362",
+      "campaignId": "ec332a7f-6ef7-4a36-962a-91616f0c90e3",
       "approval": "pending",
-      "at": "2026-12-04T01:09:32.016Z"
+      "at": "2026-12-04T12:01:50.258Z"
     },
     {
       "caseId": "E2",
       "result": "PASS",
-      "campaignId": "23644672-082a-4abc-8e7c-d723746bd362",
+      "campaignId": "ec332a7f-6ef7-4a36-962a-91616f0c90e3",
       "approval": "approved",
       "liveWithoutPayment": false,
-      "at": "2026-12-04T01:09:32.045Z"
+      "at": "2026-12-04T12:01:50.281Z"
     },
     {
       "caseId": "E4",
       "result": "PASS",
       "note": "Approved unpaid campaign stays off liveCampaigns",
-      "at": "2026-12-04T01:09:32.045Z"
+      "at": "2026-12-04T12:01:50.281Z"
     },
     {
       "caseId": "E3",
       "result": "PASS",
-      "campaignId": "8f4e27fc-830d-427b-8794-a95fa1ab24e2",
+      "campaignId": "f1b8caeb-be6e-4682-842d-a5d1614b10be",
       "approval": "rejected",
-      "at": "2026-12-04T01:09:32.081Z"
+      "at": "2026-12-04T12:01:50.313Z"
     },
     {
       "caseId": "F2",
@@ -114,7 +114,7 @@
       "sections": [
         "notices"
       ],
-      "at": "2026-12-04T01:09:32.103Z"
+      "at": "2026-12-04T12:01:50.336Z"
     },
     {
       "caseId": "F3",
@@ -122,39 +122,39 @@
       "newlyAssigned": 31,
       "total": 32,
       "manageable": 32,
-      "at": "2026-12-04T01:09:32.127Z"
+      "at": "2026-12-04T12:01:50.362Z"
     },
     {
       "caseId": "F4",
       "result": "PASS",
       "revoked": "sports",
       "canPublishSports": false,
-      "at": "2026-12-04T01:09:32.148Z"
+      "at": "2026-12-04T12:01:50.381Z"
     },
     {
       "caseId": "G1",
       "result": "PASS",
       "note": "Non-admin cannot use administrator-only paths; admin role present",
-      "at": "2026-12-04T01:09:32.149Z"
+      "at": "2026-12-04T12:01:50.383Z"
     },
     {
       "caseId": "G2",
       "result": "PASS",
       "journalistIsAdmin": false,
-      "at": "2026-12-04T01:09:32.149Z"
+      "at": "2026-12-04T12:01:50.383Z"
     },
     {
       "caseId": "G3",
       "result": "PASS",
       "note": "Audit rows created by article/business/campaign helpers in prior cases",
-      "at": "2026-12-04T01:09:32.149Z"
+      "at": "2026-12-04T12:01:50.383Z"
     },
     {
       "caseId": "G4",
       "result": "PASS",
-      "stagingDir": "C:\\Users\\cash\\AppData\\Local\\Temp\\rt-wave2-staging-9HpGek",
+      "stagingDir": "C:\\Users\\cash\\AppData\\Local\\Temp\\rt-wave2-staging-uErm9W",
       "paymentProvider": "none",
-      "at": "2026-12-04T01:09:32.149Z"
+      "at": "2026-12-04T12:01:50.383Z"
     }
   ],
   "summary": {
