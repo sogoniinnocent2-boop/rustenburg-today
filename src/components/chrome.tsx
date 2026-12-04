@@ -4,7 +4,7 @@ import { localePath, t, type Locale, LOCALES, type MessageKey } from "@/lib/i18n
 import { sectionBySlug, sections } from "@/lib/sections";
 import { divisions } from "@/lib/divisions";
 import { formatMoney, formatWhen, paragraphs } from "@/lib/text";
-import { themeAction, signOutAction } from "@/server/actions";
+import { themeAction } from "@/server/actions";
 import type { SessionUser } from "@/server/auth";
 import { MenuDrawer } from "@/components/drawer";
 import { PageFlow } from "@/components/page-flow";
