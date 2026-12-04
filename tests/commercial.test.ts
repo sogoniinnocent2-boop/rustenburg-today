@@ -58,7 +58,7 @@ test("plans stay unpaid until a signed webhook, and free tools do not invent sco
   cancelPlan(owner);
   const starter = subscribe(owner, "starter");
   assert.equal(starter.status, "preview");
-  assert.equal(starter.amountCents, 4900);
+  assert.equal(starter.amountCents, 9900);
   assert.equal(activePlan(owner.id)?.code, "starter");
   const quote = requestOpenQuote(customer, "plumbing", "I need a plumber for a leaking tap this week");
   const business = registerBusiness(owner, { name: "Tap Desk", description: "A test plumbing business for the suite." });
@@ -79,7 +79,7 @@ test("plans stay unpaid until a signed webhook, and free tools do not invent sco
   assert.equal(billed.status, "unpaid");
   const wrong = JSON.stringify({ event_id: "sub-wrong", type: "payment.succeeded", reference_type: "subscription", reference_id: billed.id, amount_cents: 100, currency: "ZAR" });
   assert.throws(() => applyPaymentWebhook(wrong, createHmac("sha256", "test-secret").update(wrong).digest("hex")), /does not match/);
-  pay(billed.id, 4900, "sub-starter");
+  pay(billed.id, 9900, "sub-starter");
   assert.throws(() => subscribe(owner, "enterprise"), /closed/);
   assert.throws(() => setPlanPrice(customer, "enterprise", 50000), /permission/);
   setPlanPrice(admin, "enterprise", 50000);
@@ -89,7 +89,7 @@ test("plans stay unpaid until a signed webhook, and free tools do not invent sco
   const puzzle = dailyLetters();
   assert.equal(solveWord(customer, puzzle.token, "not-the-word"), false);
   assert.equal(solveSudoku(customer, [1, 2, 3, 4, 3, 4, 1, 2, 2, 1, 4, 3, 4, 3, 2, 1]), true);
-  assert.equal(revenueLines().find((line) => line.reference_type === "subscription")?.cents, 4900);
+  assert.equal(revenueLines().find((line) => line.reference_type === "subscription")?.cents, 9900);
 });
 
 test("a history note stays unpublished until review", () => {

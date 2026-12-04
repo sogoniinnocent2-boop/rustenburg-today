@@ -16,7 +16,7 @@ import { getCourse, getCreatorPost, getRecord, listEvents, listFixtures, listMen
 import { get, all } from "@/server/db";
 import { storyIsFollowed } from "@/server/alerts";
 import { currentUser } from "@/server/session";
-import { applyAction, attendAction, bookmarkAction, certificateAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
+import { applyAction, attendAction, bookmarkAction, cartAction, certificateAction, commentAction, deskAction, enrolAction, enquiryAction, lessonAction, orderAction, quizAction, reactionAction, reportAction, simpleAction, propertyVisitAction, cityDeskAction, topicAction, translationAction, storyAction, ticketOrderAction, voteAction } from "@/server/actions";
 
 function TrackStory({ locale, kind, id, back, on }: { locale: string; kind: string; id: string; back: string; on: boolean }) {
   return (
@@ -258,6 +258,17 @@ export default async function DetailPage({
         <p className="font-serif text-3xl"><Money cents={Number(product.price_cents)} /></p>
         <div className="mt-4 grid gap-3">{(product.images as Array<{ image_url: string }>).map((image) => <Still key={image.image_url} src={image.image_url} alt={String(product.title)} />)}</div>
         {user ? <form action={orderAction} className="mt-4 max-w-md space-y-3"><HiddenLocale locale={locale} /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="slug" value={slug} /><Field label={t(locale, "price")}><input className={control} name="quantity" defaultValue="1" /></Field><button className={button}>{t(locale, "order")}</button></form> : <Link href={localePath(locale, "/auth/sign-in")}>{t(locale, "signIn")}</Link>}
+        {user ? (
+          <form action={cartAction} className="mt-3 flex flex-wrap items-end gap-2">
+            <HiddenLocale locale={locale} />
+            <input type="hidden" name="intent" value="add" />
+            <input type="hidden" name="product" value={String(product.id)} />
+            <input type="hidden" name="return" value={`/marketplace/${slug}`} />
+            <Field label="Qty"><input className={control} name="quantity" type="number" min={1} max={20} defaultValue="1" /></Field>
+            <button className={button}>Add to cart</button>
+            <Link className="text-sm font-semibold" href={localePath(locale, "/cart")}>View cart</Link>
+          </form>
+        ) : null}
         {user ? <form action={enquiryAction} className="mt-4 max-w-xl space-y-2"><HiddenLocale locale={locale} /><input type="hidden" name="kind" value="product" /><input type="hidden" name="id" value={String(product.id)} /><input type="hidden" name="return" value={localePath(locale, `/marketplace/${slug}`)} /><textarea name="message" className={control} required placeholder={t(locale, "description")} /><button className={button}>{t(locale, "send")}</button></form> : null}
       </div>
     );

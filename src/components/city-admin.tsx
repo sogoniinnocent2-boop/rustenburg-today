@@ -1,4 +1,4 @@
-import { HiddenLocale, button, control } from "@/components/chrome";
+import { HiddenLocale, Money, button, control } from "@/components/chrome";
 import { cityDeskAction, departmentAction, mediaLibraryAction, moderateAction } from "@/server/actions";
 import { listPendingPosts } from "@/server/community";
 import { homepageBlocks, licencesDue, listSources, reviewQueue } from "@/server/citydesk";
@@ -10,8 +10,10 @@ import { ContentCms } from "@/components/content-cms";
 import { localePath } from "@/lib/i18n";
 import { sectionBySlug } from "@/lib/sections";
 import { all } from "@/server/db";
+import { analyticsSnapshot, financeSnapshot } from "@/server/finance";
+import { currentUser } from "@/server/session";
 
-export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
+export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments"];
 
 export const adminDeskLinks = [
   ["cms", "Content"],
@@ -23,6 +25,7 @@ export const adminDeskLinks = [
   ["topfive", "Top five"],
   ["media", "Photographs"],
   ["reports", "Community reports"],
+  ["finance", "Finance"],
   ["complaints", "Complaints"],
   ["jobs", "Vacancies"],
   ["ads", "Advertising rules"],
@@ -32,7 +35,7 @@ export const adminDeskLinks = [
   ["departments", "Departments"],
 ];
 
-export function CityAdmin({
+export async function CityAdmin({
   locale,
   active,
   query,
@@ -65,6 +68,7 @@ export function CityAdmin({
       {active === "topfive" ? <TopForm locale={locale} /> : null}
       {active === "media" ? <MediaDesk locale={locale} /> : null}
       {active === "reports" ? <ReporterQueue locale={locale} /> : null}
+      {active === "finance" ? await FinanceDesk() : null}
       {active === "complaints" ? <ComplaintList /> : null}
       {active === "jobs" ? <VacancyForm locale={locale} /> : null}
       {active === "ads" ? <AdRules /> : null}
@@ -240,6 +244,89 @@ function ReporterQueue({ locale }: { locale: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+async function FinanceDesk() {
+  const user = await currentUser();
+  if (!user) return <p className="text-sm">Sign in required.</p>;
+  let finance;
+  let analytics;
+  try {
+    finance = financeSnapshot(user);
+    analytics = analyticsSnapshot(user);
+  } catch {
+    return <p className="text-sm" role="alert">Finance aggregates need admin.access.</p>;
+  }
+  return (
+    <div className="space-y-6">
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Verified payments</h2>
+        <p className="text-muted">Real aggregates from the payments table only. Zeros mean none are on file.</p>
+        {finance.verifiedPayments.length ? (
+          finance.verifiedPayments.map((line) => (
+            <p key={line.reference_type}>
+              {line.reference_type}: {line.payments} verified · <Money cents={line.cents} />
+            </p>
+          ))
+        ) : (
+          <p>0 verified payments.</p>
+        )}
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Refunds</h2>
+        <p>
+          Requested: {finance.refunds.requested.count} · <Money cents={finance.refunds.requested.cents} />
+        </p>
+        <p>
+          Processed: {finance.refunds.processed.count} · <Money cents={finance.refunds.processed.cents} />
+        </p>
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Subscriptions by audience / status</h2>
+        {finance.subscriptionsByAudienceStatus.length ? (
+          finance.subscriptionsByAudienceStatus.map((row) => (
+            <p key={`${row.audience}-${row.status}`}>
+              {row.audience} · {row.status}: {row.count}
+            </p>
+          ))
+        ) : (
+          <p>0 subscriptions.</p>
+        )}
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Unpaid</h2>
+        <p>Marketplace orders unpaid: {finance.unpaidOrders}</p>
+        <p>Ticket orders unpaid: {finance.unpaidTicketOrders}</p>
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Marketplace commission</h2>
+        <p>
+          marketplace_commission_bps: {finance.marketplaceCommissionBps}
+        </p>
+        <p className="text-muted">{finance.marketplaceCommissionNote}</p>
+      </section>
+      <section className="glass-card space-y-2 p-4 text-sm">
+        <h2 className="font-serif text-2xl">Analytics events</h2>
+        {!analytics.available ? (
+          <p>analytics_events table is not present.</p>
+        ) : (
+          <>
+            <p>page_view style · last 7 days: {analytics.pageViews7Days} · last 30 days: {analytics.pageViews30Days}</p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <div>
+                <p className="font-semibold">Last 7 days by event_name</p>
+                {analytics.last7Days.length ? analytics.last7Days.map((row) => <p key={`7-${row.event_name}`}>{row.event_name}: {row.count}</p>) : <p>0</p>}
+              </div>
+              <div>
+                <p className="font-semibold">Last 30 days by event_name</p>
+                {analytics.last30Days.length ? analytics.last30Days.map((row) => <p key={`30-${row.event_name}`}>{row.event_name}: {row.count}</p>) : <p>0</p>}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
   );
 }
 

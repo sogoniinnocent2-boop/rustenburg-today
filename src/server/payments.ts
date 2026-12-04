@@ -4,9 +4,11 @@ import { all, get, newId, run, transaction } from "./db";
 import { AppError } from "./errors";
 import { ensureReady } from "./init";
 import { requirePermission } from "./permissions";
-import { audit } from "./store";
+import { audit, setting } from "./store";
 import type { SessionUser } from "./auth";
 import { issueTicketCodes } from "./platform";
+
+export type PaymentReferenceType = "order" | "course" | "campaign" | "ticket" | "subscription";
 
 const payloadSchema = z.object({
   event_id: z.string().min(4).max(120),
@@ -17,11 +19,158 @@ const payloadSchema = z.object({
   currency: z.literal("ZAR"),
 });
 
+const referenceTypeSchema = z.enum(["order", "course", "campaign", "ticket", "subscription"]);
+
 function signaturesMatch(secret: string, body: string, signature: string): boolean {
   const expected = createHmac("sha256", secret).update(body).digest("hex");
   const a = Buffer.from(expected);
   const b = Buffer.from(signature);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function paystackSignaturesMatch(secret: string, body: string, signature: string): boolean {
+  const expected = createHmac("sha512", secret).update(body).digest("hex");
+  const a = Buffer.from(expected);
+  const b = Buffer.from(signature);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function paystackSecret(): string | undefined {
+  const value = process.env.PAYSTACK_SECRET_KEY?.trim();
+  return value || undefined;
+}
+
+function paystackWebhookSecret(): string | undefined {
+  return process.env.PAYSTACK_WEBHOOK_SECRET?.trim() || paystackSecret();
+}
+
+function paymentMode(): string {
+  return setting("payment_mode", "disabled");
+}
+
+function assertPaystackReady(): string {
+  const secret = paystackSecret();
+  if (!secret) throw new AppError(503, "Paystack is not configured. Set PAYSTACK_SECRET_KEY before taking payments.");
+  if (paymentMode() === "disabled") {
+    throw new AppError(503, "Payment mode is disabled. An administrator must set payment_mode to sandbox or live.");
+  }
+  return secret;
+}
+
+export function fulfilVerifiedPayment(
+  referenceType: PaymentReferenceType,
+  referenceId: string,
+  amountCents: number,
+  provider: string,
+  providerEventId: string,
+  userId?: string | null,
+): { status: "processed" | "duplicate" } {
+  ensureReady();
+  const existing = get("SELECT id FROM payment_webhook_events WHERE provider_event_id = ?", providerEventId);
+  if (existing) return { status: "duplicate" };
+  const stamp = new Date().toISOString();
+  let ticketOrderId: string | null = null;
+  transaction(() => {
+    const inserted = run(
+      "INSERT INTO payment_webhook_events (id, provider, provider_event_id, payload_reference, processing_status, processed_at, created_at) VALUES (?, ?, ?, ?, 'processed', ?, ?)",
+      newId(),
+      provider,
+      providerEventId,
+      referenceId,
+      stamp,
+      stamp,
+    );
+    if (!inserted) return;
+    if (referenceType === "order") {
+      const order = get<{ total_cents: number; buyer_id: string; payment_status: string }>("SELECT total_cents, buyer_id, payment_status FROM marketplace_orders WHERE id = ?", referenceId);
+      if (!order) throw new AppError(404, "Order not found");
+      if (order.payment_status === "paid") return;
+      if (order.total_cents !== amountCents) throw new AppError(409, "Amount does not match the order");
+      run("UPDATE marketplace_orders SET payment_status = 'paid', order_status = 'paid', updated_at = ? WHERE id = ?", stamp, referenceId);
+      run(
+        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'order', ?, ?, ?, ?, 'ZAR', 'verified', ?, ?)",
+        newId(),
+        userId || order.buyer_id,
+        referenceId,
+        provider,
+        providerEventId,
+        amountCents,
+        stamp,
+        stamp,
+      );
+    } else if (referenceType === "course") {
+      const enrolment = get<{ user_id: string; course_id: string }>("SELECT e.user_id, e.course_id FROM course_enrolments e WHERE e.id = ?", referenceId);
+      const course = enrolment ? get<{ price_cents: number }>("SELECT price_cents FROM courses WHERE id = ?", enrolment.course_id) : undefined;
+      if (!enrolment || !course) throw new AppError(404, "Enrolment not found");
+      if (course.price_cents !== amountCents) throw new AppError(409, "Amount does not match the course");
+      run("UPDATE course_enrolments SET enrolment_status = 'active' WHERE id = ?", referenceId);
+      run(
+        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, status, verified_at, created_at) VALUES (?, ?, 'course', ?, ?, ?, ?, 'verified', ?, ?)",
+        newId(),
+        userId || enrolment.user_id,
+        referenceId,
+        provider,
+        providerEventId,
+        amountCents,
+        stamp,
+        stamp,
+      );
+    } else if (referenceType === "ticket") {
+      const order = get<{ user_id: string; amount_cents: number; payment_status: string }>("SELECT user_id, amount_cents, payment_status FROM ticket_orders WHERE id = ?", referenceId);
+      if (!order) throw new AppError(404, "Ticket order not found");
+      if (order.payment_status === "paid") return;
+      if (order.amount_cents !== amountCents) throw new AppError(409, "Amount does not match the ticket order");
+      run("UPDATE ticket_orders SET payment_status = 'paid' WHERE id = ?", referenceId);
+      run(
+        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'ticket', ?, ?, ?, ?, 'ZAR', 'verified', ?, ?)",
+        newId(),
+        userId || order.user_id,
+        referenceId,
+        provider,
+        providerEventId,
+        amountCents,
+        stamp,
+        stamp,
+      );
+      ticketOrderId = referenceId;
+    } else if (referenceType === "subscription") {
+      const subscription = get<{ user_id: string; amount_cents: number; status: string }>("SELECT user_id, amount_cents, status FROM business_subscriptions WHERE id = ?", referenceId);
+      if (!subscription) throw new AppError(404, "Subscription not found");
+      if (subscription.status === "active") return;
+      if (subscription.amount_cents !== amountCents) throw new AppError(409, "Amount does not match the subscription");
+      run("UPDATE business_subscriptions SET status = 'active', paid_at = ? WHERE id = ? AND status = 'unpaid'", stamp, referenceId);
+      run(
+        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'subscription', ?, ?, ?, ?, 'ZAR', 'verified', ?, ?)",
+        newId(),
+        userId || subscription.user_id,
+        referenceId,
+        provider,
+        providerEventId,
+        amountCents,
+        stamp,
+        stamp,
+      );
+    } else {
+      const campaign = get<{ advertiser_id: string; budget_cents: number }>("SELECT advertiser_id, budget_cents FROM advertising_campaigns WHERE id = ?", referenceId);
+      if (!campaign) throw new AppError(404, "Campaign not found");
+      if (campaign.budget_cents !== amountCents) throw new AppError(409, "Amount does not match the campaign");
+      run("UPDATE advertising_campaigns SET payment_status = 'verified', status = CASE WHEN approval_status = 'approved' THEN 'live' ELSE status END, updated_at = ? WHERE id = ?", stamp, referenceId);
+      run(
+        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, status, verified_at, created_at) VALUES (?, ?, 'campaign', ?, ?, ?, ?, 'verified', ?, ?)",
+        newId(),
+        userId || campaign.advertiser_id,
+        referenceId,
+        provider,
+        providerEventId,
+        amountCents,
+        stamp,
+        stamp,
+      );
+    }
+  });
+  if (ticketOrderId) issueTicketCodes(ticketOrderId);
+  audit(null, "payment.webhook", referenceType, referenceId, { event: providerEventId, provider });
+  return { status: "processed" };
 }
 
 export function applyPaymentWebhook(rawBody: string, signature: string | null): { status: "processed" | "duplicate" } {
@@ -30,105 +179,290 @@ export function applyPaymentWebhook(rawBody: string, signature: string | null): 
   if (!secret) throw new AppError(503, "Payment webhook secret is not configured");
   if (!signature || !signaturesMatch(secret, rawBody, signature)) throw new AppError(401, "Invalid payment signature");
   const payload = payloadSchema.parse(JSON.parse(rawBody));
-  const existing = get("SELECT id FROM payment_webhook_events WHERE provider_event_id = ?", payload.event_id);
-  if (existing) return { status: "duplicate" };
+  return fulfilVerifiedPayment(
+    payload.reference_type,
+    payload.reference_id,
+    payload.amount_cents,
+    "sandbox",
+    payload.event_id,
+  );
+}
+
+export function resolvePayable(
+  referenceType: PaymentReferenceType,
+  referenceId: string,
+  userId: string,
+): { amountCents: number; ownerId: string } {
+  ensureReady();
+  if (referenceType === "order") {
+    const order = get<{ total_cents: number; buyer_id: string; payment_status: string }>(
+      "SELECT total_cents, buyer_id, payment_status FROM marketplace_orders WHERE id = ?",
+      referenceId,
+    );
+    if (!order) throw new AppError(404, "Order not found");
+    if (order.buyer_id !== userId) throw new AppError(403, "This is not your order");
+    if (order.payment_status === "paid") throw new AppError(409, "This order is already paid");
+    return { amountCents: order.total_cents, ownerId: order.buyer_id };
+  }
+  if (referenceType === "course") {
+    const enrolment = get<{ user_id: string; course_id: string }>("SELECT user_id, course_id FROM course_enrolments WHERE id = ?", referenceId);
+    const course = enrolment ? get<{ price_cents: number }>("SELECT price_cents FROM courses WHERE id = ?", enrolment.course_id) : undefined;
+    if (!enrolment || !course) throw new AppError(404, "Enrolment not found");
+    if (enrolment.user_id !== userId) throw new AppError(403, "This is not your enrolment");
+    if (!course.price_cents || course.price_cents <= 0) throw new AppError(400, "This course has no payable price");
+    return { amountCents: course.price_cents, ownerId: enrolment.user_id };
+  }
+  if (referenceType === "ticket") {
+    const order = get<{ user_id: string; amount_cents: number; payment_status: string }>(
+      "SELECT user_id, amount_cents, payment_status FROM ticket_orders WHERE id = ?",
+      referenceId,
+    );
+    if (!order) throw new AppError(404, "Ticket order not found");
+    if (order.user_id !== userId) throw new AppError(403, "This is not your ticket order");
+    if (order.payment_status === "paid") throw new AppError(409, "This ticket order is already paid");
+    return { amountCents: order.amount_cents, ownerId: order.user_id };
+  }
+  if (referenceType === "subscription") {
+    const subscription = get<{ user_id: string; amount_cents: number; status: string }>(
+      "SELECT user_id, amount_cents, status FROM business_subscriptions WHERE id = ?",
+      referenceId,
+    );
+    if (!subscription) throw new AppError(404, "Subscription not found");
+    if (subscription.user_id !== userId) throw new AppError(403, "This is not your subscription");
+    if (subscription.status === "active") throw new AppError(409, "This subscription is already active");
+    return { amountCents: subscription.amount_cents, ownerId: subscription.user_id };
+  }
+  const campaign = get<{ advertiser_id: string; budget_cents: number; payment_status: string }>(
+    "SELECT advertiser_id, budget_cents, payment_status FROM advertising_campaigns WHERE id = ?",
+    referenceId,
+  );
+  if (!campaign) throw new AppError(404, "Campaign not found");
+  if (campaign.advertiser_id !== userId) throw new AppError(403, "This is not your campaign");
+  if (campaign.payment_status === "verified") throw new AppError(409, "This campaign is already paid");
+  return { amountCents: campaign.budget_cents, ownerId: campaign.advertiser_id };
+}
+
+type PaystackInitializeResponse = {
+  status?: boolean;
+  message?: string;
+  data?: { authorization_url?: string; access_code?: string; reference?: string };
+};
+
+type PaystackVerifyResponse = {
+  status?: boolean;
+  message?: string;
+  data?: {
+    status?: string;
+    amount?: number;
+    currency?: string;
+    reference?: string;
+    id?: number;
+    metadata?: { reference_type?: string; reference_id?: string; user_id?: string } | string | null;
+  };
+};
+
+function parseMetadata(raw: unknown): { reference_type?: string; reference_id?: string; user_id?: string } {
+  if (!raw) return {};
+  if (typeof raw === "string") {
+    try {
+      return JSON.parse(raw) as { reference_type?: string; reference_id?: string; user_id?: string };
+    } catch {
+      return {};
+    }
+  }
+  if (typeof raw === "object") return raw as { reference_type?: string; reference_id?: string; user_id?: string };
+  return {};
+}
+
+export async function initializePaystackPayment(input: {
+  email: string;
+  amountCents: number;
+  referenceType: PaymentReferenceType;
+  referenceId: string;
+  userId: string;
+  callbackUrl: string;
+}): Promise<{ authorizationUrl: string; accessCode: string; reference: string }> {
+  ensureReady();
+  const secret = assertPaystackReady();
+  if (!input.email.trim()) throw new AppError(400, "A payer email is required");
+  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) throw new AppError(400, "Amount must be a positive whole number of cents");
+  if (!input.callbackUrl.trim()) throw new AppError(400, "A callback URL is required");
+
   const stamp = new Date().toISOString();
-  let ticketOrderId: string | null = null;
-  transaction(() => {
-    const inserted = run(
-      "INSERT INTO payment_webhook_events (id, provider, provider_event_id, payload_reference, processing_status, processed_at, created_at) VALUES (?, 'sandbox', ?, ?, 'processed', ?, ?)",
+  const reference = `rt_${input.referenceType}_${newId().replace(/-/g, "").slice(0, 20)}`;
+  const pending = get<{ id: string }>(
+    "SELECT id FROM payments WHERE reference_type = ? AND reference_id = ? AND provider = 'paystack' AND status = 'pending' ORDER BY created_at DESC LIMIT 1",
+    input.referenceType,
+    input.referenceId,
+  );
+  if (!pending) {
+    run(
+      "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, ?, ?, 'paystack', ?, ?, 'ZAR', 'pending', NULL, ?)",
       newId(),
-      payload.event_id,
-      payload.reference_id,
-      stamp,
+      input.userId,
+      input.referenceType,
+      input.referenceId,
+      reference,
+      input.amountCents,
       stamp,
     );
-    if (!inserted) return;
-    if (payload.reference_type === "order") {
-      const order = get<{ total_cents: number; buyer_id: string; payment_status: string }>("SELECT total_cents, buyer_id, payment_status FROM marketplace_orders WHERE id = ?", payload.reference_id);
-      if (!order) throw new AppError(404, "Order not found");
-      if (order.payment_status === "paid") return;
-      if (order.total_cents !== payload.amount_cents) throw new AppError(409, "Amount does not match the order");
-      run("UPDATE marketplace_orders SET payment_status = 'paid', order_status = 'paid', updated_at = ? WHERE id = ?", stamp, payload.reference_id);
-      run(
-        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'order', ?, 'sandbox', ?, ?, 'ZAR', 'verified', ?, ?)",
-        newId(),
-        order.buyer_id,
-        payload.reference_id,
-        payload.event_id,
-        payload.amount_cents,
-        stamp,
-        stamp,
-      );
-    } else if (payload.reference_type === "course") {
-      const enrolment = get<{ user_id: string; course_id: string }>("SELECT e.user_id, e.course_id FROM course_enrolments e WHERE e.id = ?", payload.reference_id);
-      const course = enrolment ? get<{ price_cents: number }>("SELECT price_cents FROM courses WHERE id = ?", enrolment.course_id) : undefined;
-      if (!enrolment || !course) throw new AppError(404, "Enrolment not found");
-      if (course.price_cents !== payload.amount_cents) throw new AppError(409, "Amount does not match the course");
-      run("UPDATE course_enrolments SET enrolment_status = 'active' WHERE id = ?", payload.reference_id);
-      run(
-        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, status, verified_at, created_at) VALUES (?, ?, 'course', ?, 'sandbox', ?, ?, 'verified', ?, ?)",
-        newId(),
-        enrolment.user_id,
-        payload.reference_id,
-        payload.event_id,
-        payload.amount_cents,
-        stamp,
-        stamp,
-      );
-    } else if (payload.reference_type === "ticket") {
-      const order = get<{ user_id: string; amount_cents: number; payment_status: string }>("SELECT user_id, amount_cents, payment_status FROM ticket_orders WHERE id = ?", payload.reference_id);
-      if (!order) throw new AppError(404, "Ticket order not found");
-      if (order.payment_status === "paid") return;
-      if (order.amount_cents !== payload.amount_cents) throw new AppError(409, "Amount does not match the ticket order");
-      run("UPDATE ticket_orders SET payment_status = 'paid' WHERE id = ?", payload.reference_id);
-      run(
-        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'ticket', ?, 'sandbox', ?, ?, 'ZAR', 'verified', ?, ?)",
-        newId(),
-        order.user_id,
-        payload.reference_id,
-        payload.event_id,
-        payload.amount_cents,
-        stamp,
-        stamp,
-      );
-      ticketOrderId = payload.reference_id;
-    } else if (payload.reference_type === "subscription") {
-      const subscription = get<{ user_id: string; amount_cents: number; status: string }>("SELECT user_id, amount_cents, status FROM business_subscriptions WHERE id = ?", payload.reference_id);
-      if (!subscription) throw new AppError(404, "Subscription not found");
-      if (subscription.status === "active") return;
-      if (subscription.amount_cents !== payload.amount_cents) throw new AppError(409, "Amount does not match the subscription");
-      run("UPDATE business_subscriptions SET status = 'active', paid_at = ? WHERE id = ? AND status = 'unpaid'", stamp, payload.reference_id);
-      run(
-        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, currency, status, verified_at, created_at) VALUES (?, ?, 'subscription', ?, 'sandbox', ?, ?, 'ZAR', 'verified', ?, ?)",
-        newId(),
-        subscription.user_id,
-        payload.reference_id,
-        payload.event_id,
-        payload.amount_cents,
-        stamp,
-        stamp,
-      );
-    } else {
-      const campaign = get<{ advertiser_id: string; budget_cents: number }>("SELECT advertiser_id, budget_cents FROM advertising_campaigns WHERE id = ?", payload.reference_id);
-      if (!campaign) throw new AppError(404, "Campaign not found");
-      if (campaign.budget_cents !== payload.amount_cents) throw new AppError(409, "Amount does not match the campaign");
-      run("UPDATE advertising_campaigns SET payment_status = 'verified', status = CASE WHEN approval_status = 'approved' THEN 'live' ELSE status END, updated_at = ? WHERE id = ?", stamp, payload.reference_id);
-      run(
-        "INSERT INTO payments (id, user_id, reference_type, reference_id, provider, provider_reference, amount_cents, status, verified_at, created_at) VALUES (?, ?, 'campaign', ?, 'sandbox', ?, ?, 'verified', ?, ?)",
-        newId(),
-        campaign.advertiser_id,
-        payload.reference_id,
-        payload.event_id,
-        payload.amount_cents,
-        stamp,
-        stamp,
-      );
+  } else {
+    run("UPDATE payments SET provider_reference = ?, amount_cents = ? WHERE id = ?", reference, input.amountCents, pending.id);
+  }
+
+  let payload: PaystackInitializeResponse;
+  try {
+    const response = await fetch("https://api.paystack.co/transaction/initialize", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${secret}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        email: input.email.trim().toLowerCase(),
+        amount: input.amountCents,
+        currency: "ZAR",
+        reference,
+        callback_url: input.callbackUrl,
+        metadata: {
+          reference_type: input.referenceType,
+          reference_id: input.referenceId,
+          user_id: input.userId,
+        },
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    payload = (await response.json()) as PaystackInitializeResponse;
+    if (!response.ok || !payload.status) {
+      throw new AppError(502, payload.message || "Paystack could not start this payment");
     }
-  });
-  if (ticketOrderId) issueTicketCodes(ticketOrderId);
-  audit(null, "payment.webhook", payload.reference_type, payload.reference_id, { event: payload.event_id });
-  return { status: "processed" };
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(502, "Paystack is unreachable");
+  }
+
+  const authorizationUrl = payload.data?.authorization_url;
+  const accessCode = payload.data?.access_code;
+  const returnedReference = payload.data?.reference || reference;
+  if (!authorizationUrl || !accessCode) throw new AppError(502, "Paystack returned an incomplete initialize response");
+  return { authorizationUrl, accessCode, reference: returnedReference };
+}
+
+export async function verifyPaystackTransaction(reference: string): Promise<{ status: "processed" | "duplicate" }> {
+  ensureReady();
+  const secret = assertPaystackReady();
+  if (!reference.trim()) throw new AppError(400, "A payment reference is required");
+
+  let payload: PaystackVerifyResponse;
+  try {
+    const response = await fetch(`https://api.paystack.co/transaction/verify/${encodeURIComponent(reference.trim())}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${secret}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    payload = (await response.json()) as PaystackVerifyResponse;
+    if (!response.ok || !payload.status) {
+      throw new AppError(502, payload.message || "Paystack could not verify this payment");
+    }
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError(502, "Paystack is unreachable");
+  }
+
+  const data = payload.data;
+  if (!data || data.status !== "success") throw new AppError(409, "Paystack has not marked this payment as successful");
+  if (data.currency !== "ZAR") throw new AppError(409, "Only ZAR payments are accepted");
+  if (!Number.isInteger(data.amount) || (data.amount as number) <= 0) throw new AppError(409, "Paystack returned an invalid amount");
+
+  const metadata = parseMetadata(data.metadata);
+  const referenceType = referenceTypeSchema.parse(metadata.reference_type);
+  const referenceId = z.string().uuid().parse(metadata.reference_id);
+  const expected = resolvePayableAmount(referenceType, referenceId);
+  if (expected !== data.amount) throw new AppError(409, "Amount does not match the payable item");
+
+  const providerEventId = `paystack:verify:${data.id ?? data.reference ?? reference}`;
+  return fulfilVerifiedPayment(referenceType, referenceId, data.amount as number, "paystack", providerEventId, metadata.user_id || null);
+}
+
+function resolvePayableAmount(referenceType: PaymentReferenceType, referenceId: string): number {
+  if (referenceType === "order") {
+    const order = get<{ total_cents: number }>("SELECT total_cents FROM marketplace_orders WHERE id = ?", referenceId);
+    if (!order) throw new AppError(404, "Order not found");
+    return order.total_cents;
+  }
+  if (referenceType === "course") {
+    const enrolment = get<{ course_id: string }>("SELECT course_id FROM course_enrolments WHERE id = ?", referenceId);
+    const course = enrolment ? get<{ price_cents: number }>("SELECT price_cents FROM courses WHERE id = ?", enrolment.course_id) : undefined;
+    if (!enrolment || !course) throw new AppError(404, "Enrolment not found");
+    return course.price_cents;
+  }
+  if (referenceType === "ticket") {
+    const order = get<{ amount_cents: number }>("SELECT amount_cents FROM ticket_orders WHERE id = ?", referenceId);
+    if (!order) throw new AppError(404, "Ticket order not found");
+    return order.amount_cents;
+  }
+  if (referenceType === "subscription") {
+    const subscription = get<{ amount_cents: number }>("SELECT amount_cents FROM business_subscriptions WHERE id = ?", referenceId);
+    if (!subscription) throw new AppError(404, "Subscription not found");
+    return subscription.amount_cents;
+  }
+  const campaign = get<{ budget_cents: number }>("SELECT budget_cents FROM advertising_campaigns WHERE id = ?", referenceId);
+  if (!campaign) throw new AppError(404, "Campaign not found");
+  return campaign.budget_cents;
+}
+
+export function applyPaystackWebhook(rawBody: string, signatureHeader: string | null): { status: "processed" | "duplicate" | "ignored" } {
+  ensureReady();
+  const secret = paystackWebhookSecret();
+  if (!secret) throw new AppError(503, "Paystack webhook secret is not configured");
+  if (!signatureHeader || !paystackSignaturesMatch(secret, rawBody, signatureHeader)) {
+    throw new AppError(401, "Invalid Paystack signature");
+  }
+  let payload: {
+    event?: string;
+    data?: {
+      id?: number;
+      reference?: string;
+      amount?: number;
+      currency?: string;
+      status?: string;
+      metadata?: { reference_type?: string; reference_id?: string; user_id?: string } | string | null;
+    };
+  };
+  try {
+    payload = JSON.parse(rawBody) as typeof payload;
+  } catch {
+    throw new AppError(400, "Paystack webhook body is not valid JSON");
+  }
+  if (payload.event !== "charge.success") return { status: "ignored" };
+  const data = payload.data;
+  if (!data) throw new AppError(400, "Paystack webhook is missing charge data");
+  if (data.currency !== "ZAR") throw new AppError(409, "Only ZAR payments are accepted");
+  if (!Number.isInteger(data.amount) || (data.amount as number) <= 0) throw new AppError(409, "Paystack returned an invalid amount");
+
+  const metadata = parseMetadata(data.metadata);
+  let referenceType: PaymentReferenceType;
+  let referenceId: string;
+  try {
+    referenceType = referenceTypeSchema.parse(metadata.reference_type);
+    referenceId = z.string().uuid().parse(metadata.reference_id);
+  } catch {
+    const pending = data.reference
+      ? get<{ reference_type: PaymentReferenceType; reference_id: string; user_id: string }>(
+          "SELECT reference_type, reference_id, user_id FROM payments WHERE provider = 'paystack' AND provider_reference = ? ORDER BY created_at DESC LIMIT 1",
+          data.reference,
+        )
+      : undefined;
+    if (!pending) throw new AppError(400, "Paystack charge is missing reference metadata");
+    referenceType = pending.reference_type;
+    referenceId = pending.reference_id;
+  }
+
+  const expected = resolvePayableAmount(referenceType, referenceId);
+  if (expected !== data.amount) throw new AppError(409, "Amount does not match the payable item");
+
+  const providerEventId = `paystack:charge:${data.id ?? data.reference ?? newId()}`;
+  return fulfilVerifiedPayment(referenceType, referenceId, data.amount as number, "paystack", providerEventId, metadata.user_id || null);
 }
 
 export function requestRefund(user: SessionUser, paymentId: string, amountCents: number, reason: string): string {
@@ -165,11 +499,28 @@ export function listPayments(): Array<Record<string, unknown>> {
   return all("SELECT id, reference_type, reference_id, provider, amount_cents, status, verified_at, created_at FROM payments ORDER BY created_at DESC LIMIT 100");
 }
 
-export function paymentProviderStatus(): { provider: string; enabled: false; reason: string } {
+export function paymentProviderStatus(): { provider: string; enabled: boolean; reason: string } {
+  ensureReady();
   const provider = process.env.PAYMENT_PROVIDER || "none";
+  const mode = paymentMode();
   const payfast = Boolean(process.env.PAYFAST_MERCHANT_ID && process.env.PAYFAST_MERCHANT_KEY && process.env.PAYFAST_PASSPHRASE);
+  const paystackKey = Boolean(paystackSecret());
+
   if (provider === "none" || provider === "") {
     return { provider: "none", enabled: false, reason: "No payment provider is configured. Payments stay disabled." };
+  }
+  if (provider === "paystack") {
+    if (!paystackKey) {
+      return { provider: "paystack", enabled: false, reason: "Paystack is named, but PAYSTACK_SECRET_KEY is not set. Payments stay disabled." };
+    }
+    if (mode !== "sandbox" && mode !== "live") {
+      return {
+        provider: "paystack",
+        enabled: false,
+        reason: `Paystack credentials are present, but payment_mode is '${mode || "disabled"}'. Set payment_mode to sandbox or live to enable checkout.`,
+      };
+    }
+    return { provider: "paystack", enabled: true, reason: `Paystack is configured for ${mode} charges.` };
   }
   if (provider === "payfast" && !payfast) {
     return { provider, enabled: false, reason: "PayFast is named, but the merchant id, key and passphrase are not all set. Payments stay disabled." };

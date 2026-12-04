@@ -24,7 +24,10 @@ import {
 import { assignAllManageableDepartments, assignDepartment, createDepartmentStaff, revokeDepartment, requireAssigned } from "./departments";
 import { blockUser, commentOnPost, createPost, moderatePost, publishDraft, reactToPost, toggleFollow, voteInPoll } from "./community";
 import { applyToJob, completeLesson, createCourse, createEvent, createJob, createRecord, enrol, issueCertificate, publishCourse, publishEvent, publishJob, publishRecord, registerForEvent, reportMapPoint, saveCandidate, signPetition, pledgeDonation, requestQuote, enterCompetition, saveDeal, submitQuiz, addMenuItem, addPlayer, addFixture, recordResult, createCreatorPost, publishCreatorPost, subscribeCreator, createRewardOffer, publishRewardOffer } from "./city";
-import { cancelUnpaidOrder, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, reviewCampaign, verifyBusiness, verifyCampaignPayment, moderateProduct } from "./commerce";
+import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, verifyBusiness, verifyCampaignPayment, moderateProduct } from "./commerce";
+import { assertPaystackCheckoutEnabled } from "./finance";
+import { initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "./payments";
+import { attemptChallenge, gradeMathBattle, mathBattleRound, recordEducationGameScore, registerSchool } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
 import { subscribeAlert, setPreference, markNotificationsRead, followTopic, followStory, subscribeOfficialNews, unsubscribeOfficialNews } from "./alerts";
@@ -40,7 +43,7 @@ import { addNewsSource, confirmVacancy, fileComplaint, leaveRadioMessage, record
 import { setSourceDepartments } from "./multisource";
 import { cancelScheduledMainEditorial, clearMainEditorial, restoreMainEditorial, scheduleMainEditorial, setArticleBreaking } from "./newsedition";
 import { acceptInvite, accountIdByEmail, addEmergencyContact, checkIn, completeJourney, createHousehold, decideEmergencyAccess, discloseEmergencyAccess, disputeGuardianship, enableChildLocation, fileConcern, grantAccess, inviteAdult, markFound, openMissingIncident, raiseSos, registerDependant, requestEmergencyAccess, reviewGuardianship, revokeGrant, saveBirthDate, startJourney } from "./safetrack";
-import { cancelPlan, featureDeal, markPractice, PRACTICE_TRACKS, practiceSet, recordFocus, recordMemoryRound, requestOpenQuote, respondToQuote, setPlanPrice, subscribe, type PracticeTrack } from "./commercial";
+import { cancelPlan, featureDeal, markPractice, PRACTICE_TRACKS, practiceSet, recordFocus, recordMemoryRound, requestOpenQuote, respondToQuote, setPlanEntitlements, setPlanPrice, subscribe, upsertPlan, type PracticeTrack } from "./commercial";
 import { submitHistoryNote } from "./heritage";
 import { fileDesk, reviewDesk, toggleDeskFollow } from "./desks";
 import { endNotice, publishBook, scheduleNotice } from "./shelf";
@@ -706,6 +709,57 @@ export async function orderAction(form: FormData): Promise<void> {
   }
 }
 
+export async function cartAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const next = text(form, "return") || "/marketplace";
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    const intent = text(form, "intent") || "add";
+    if (intent === "update") updateCartItem(user, text(form, "product"), Number(text(form, "quantity") || 0));
+    else if (intent === "remove") removeFromCart(user, text(form, "product"));
+    else if (intent === "checkout") {
+      const order = checkoutCart(user, text(form, "fulfilment") === "delivery" ? "delivery" : "collection", text(form, "notes") || undefined);
+      redirect(`/${locale}/account/orders?notice=unpaid&order=${order.id}`);
+    } else addToCart(user, text(form, "product") || text(form, "id"), Number(text(form, "quantity") || 1));
+    redirect(`/${locale}${next.includes("?") ? next : `${next}?notice=saved`}`);
+  } catch (error) {
+    fail(locale, next.startsWith("/") ? next.split("?")[0] : "/marketplace", error);
+  }
+}
+
+export async function paystackCheckoutAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const fallback = text(form, "return") || "/account/orders";
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    assertPaystackCheckoutEnabled();
+    const referenceType = text(form, "reference_type") as PaymentReferenceType;
+    const referenceId = text(form, "reference_id");
+    if (!["order", "course", "campaign", "ticket", "subscription"].includes(referenceType)) {
+      throw new AppError(400, "Choose a valid reference_type");
+    }
+    if (!/^[0-9a-f-]{36}$/i.test(referenceId)) throw new AppError(400, "Choose a valid reference_id");
+    const payable = resolvePayable(referenceType, referenceId, user.id);
+    const headerStore = await headers();
+    const host = headerStore.get("x-forwarded-host") || headerStore.get("host") || "127.0.0.1:3000";
+    const proto = headerStore.get("x-forwarded-proto") || "http";
+    const callbackUrl = `${proto}://${host}/${locale}/payments/return`;
+    const result = await initializePaystackPayment({
+      email: user.email,
+      amountCents: payable.amountCents,
+      referenceType,
+      referenceId,
+      userId: user.id,
+      callbackUrl,
+    });
+    redirect(result.authorizationUrl);
+  } catch (error) {
+    fail(locale, fallback.startsWith("/") ? fallback.split("?")[0] : "/account/orders", error);
+  }
+}
+
 export async function campaignAction(form: FormData): Promise<void> {
   const locale = localeOf(form);
   const user = await currentUser();
@@ -1238,7 +1292,7 @@ export async function safeTrackAction(form: FormData): Promise<void> {
     else if (intent === "complete") completeJourney(user, text(form, "id"));
     else if (intent === "sos") {
       const result = raiseSos(user, text(form, "key"), text(form, "note"));
-      redirect(`/${locale}/safetrack?notice=sos&ref=${encodeURIComponent(result.reference)}&queued=${result.queued}`);
+      redirect(`/${locale}/safetrack?notice=sos&ref=${encodeURIComponent(result.reference)}&queued=${result.queued}&delivered=${result.delivered ? "1" : "0"}`);
     } else if (intent === "missing") {
       const result = openMissingIncident(user, {
         dependantId: text(form, "dependant") || undefined,
@@ -1269,10 +1323,78 @@ export async function planAction(form: FormData): Promise<void> {
     if (intent === "cancel") cancelPlan(user);
     else if (intent === "price") setPlanPrice(user, text(form, "plan"), Number(text(form, "cents")));
     else if (intent === "feature") featureDeal(user, text(form, "deal"));
-    else subscribe(user, text(form, "plan"));
+    else if (intent === "entitlements") {
+      const raw = text(form, "entitlements");
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = JSON.parse(raw || "{}") as Record<string, unknown>;
+      } catch {
+        throw new AppError(400, "Enter entitlements as JSON");
+      }
+      setPlanEntitlements(user, text(form, "plan"), parsed);
+    } else if (intent === "upsert") {
+      upsertPlan(user, {
+        code: text(form, "plan"),
+        name: text(form, "name"),
+        rank: Number(text(form, "rank") || 0),
+        priceCents: Number(text(form, "cents") || 0),
+        summary: text(form, "summary"),
+        audience: text(form, "audience") === "personal" || text(form, "audience") === "school" ? text(form, "audience") as "personal" | "school" : "business",
+      });
+    } else subscribe(user, text(form, "plan"));
     redirect(`/${locale}/plans?notice=saved`);
   } catch (error) {
     fail(locale, "/plans", error);
+  }
+}
+
+export async function educationAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  const next = text(form, "return") || "/education";
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    const intent = text(form, "intent");
+    if (intent === "school") {
+      registerSchool(user, {
+        name: text(form, "name"),
+        description: text(form, "description"),
+        contactEmail: text(form, "email") || undefined,
+        locationId: text(form, "location") || null,
+      });
+    } else if (intent === "challenge") {
+      const result = attemptChallenge(user, text(form, "challenge"), text(form, "answer"));
+      redirect(`/${locale}${next}?notice=${result.correct ? "correct" : "incorrect"}`);
+    } else if (intent === "math") {
+      const round = mathBattleRound();
+      const answers = round.map((item, index) => ({
+        prompt: item.prompt,
+        expected: item.expected,
+        given: Number(text(form, `a${index}`) || NaN),
+      }));
+      const graded = gradeMathBattle(answers);
+      recordEducationGameScore(user, "math_battle", graded.score, { correct: graded.correct, total: graded.total });
+      redirect(`/${locale}${next}?notice=score&points=${graded.score}`);
+    } else if (intent === "spelling") {
+      const trackAnswers: PracticeTrack = "spelling";
+      const set = practiceSet(trackAnswers);
+      const picked = set.map((_, index) => Number(text(form, `s${index}`)));
+      const marked = markPractice(user, trackAnswers, picked);
+      recordEducationGameScore(user, "spelling", marked.correct * 10, { correct: marked.correct, total: marked.total });
+      redirect(`/${locale}${next}?notice=score&points=${marked.correct * 10}`);
+    } else if (intent === "memory") {
+      recordMemoryRound(user, Number(text(form, "moves")), Number(text(form, "seconds")));
+      const score = Math.max(0, 1000 - Number(text(form, "moves")) * 10 - Number(text(form, "seconds")));
+      recordEducationGameScore(user, "memory", score, { moves: Number(text(form, "moves")), seconds: Number(text(form, "seconds")) });
+      redirect(`/${locale}${next}?notice=score&points=${score}`);
+    } else if (intent === "geography") {
+      const result = attemptChallenge(user, text(form, "challenge") || "challenge-geo-nw", text(form, "answer"));
+      recordEducationGameScore(user, "geography", result.correct ? 10 : 0, { correct: result.correct });
+      redirect(`/${locale}${next}?notice=${result.correct ? "correct" : "incorrect"}`);
+    } else throw new AppError(400, "Unknown education action");
+    redirect(`/${locale}${next}?notice=saved`);
+  } catch (error) {
+    fail(locale, next.startsWith("/") ? next.split("?")[0] : "/education", error);
   }
 }
 

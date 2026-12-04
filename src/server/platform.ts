@@ -263,6 +263,20 @@ export function listMyTickets(userId: string): Array<Record<string, unknown>> {
   );
 }
 
+export function listMyUnpaidTicketOrders(userId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT o.id, o.amount_cents, o.quantity, o.payment_status, o.created_at,
+            e.title, e.venue, e.start_at, t.ticket_type
+     FROM ticket_orders o
+     JOIN events e ON e.id = o.event_id
+     JOIN event_tickets t ON t.id = o.ticket_id
+     WHERE o.user_id = ? AND o.payment_status = 'unpaid'
+     ORDER BY o.created_at DESC`,
+    userId,
+  );
+}
+
 const HOLD_MS = 15 * 60 * 1000;
 
 export function quoteTicket(ticketId: string, quantity: number): { unitCents: number; quantity: number; subtotalCents: number; feeCents: number; totalCents: number } {

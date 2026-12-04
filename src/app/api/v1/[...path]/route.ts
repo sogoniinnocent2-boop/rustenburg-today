@@ -8,7 +8,7 @@ import { briefingRss } from "@/server/engage";
 import { eligiblePopup, markPopupShown, recordAdEvent } from "@/server/commerce";
 import { deskStoryReportCsv } from "@/server/departments";
 import { ensureReady } from "@/server/init";
-import { applyPaymentWebhook } from "@/server/payments";
+import { applyPaymentWebhook, applyPaystackWebhook, initializePaystackPayment, resolvePayable, type PaymentReferenceType } from "@/server/payments";
 import { searchPlatform, searchSuggest } from "@/server/search";
 import { readUpload } from "@/server/uploads";
 import { get } from "@/server/db";
@@ -94,7 +94,7 @@ async function weatherReport(url: URL) {
 function originAllowed(request: Request): boolean {
   if (request.method === "GET" || request.method === "HEAD") return true;
   const url = new URL(request.url);
-  if (url.pathname === "/api/v1/payments/webhook") return true;
+  if (url.pathname === "/api/v1/payments/webhook" || url.pathname === "/api/v1/payments/webhook/paystack") return true;
   const origin = request.headers.get("origin");
   const host = request.headers.get("host");
   if (!origin || !host) return false;
@@ -208,6 +208,51 @@ export async function POST(request: Request, context: { params: Promise<{ path: 
     } catch (error) {
       const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
       return fail(error instanceof Error ? error.message : "Payment rejected", status);
+    }
+  }
+  if (key === "payments/webhook/paystack") {
+    const body = await request.text();
+    try {
+      const result = applyPaystackWebhook(body, request.headers.get("x-paystack-signature"));
+      return json(result);
+    } catch (error) {
+      const status = typeof error === "object" && error && "status" in error ? Number((error as { status: number }).status) : 400;
+      return fail(error instanceof Error ? error.message : "Payment rejected", status);
+    }
+  }
+  if (key === "payments/initialize") {
+    const user = userFromCookie(cookieOf(request));
+    if (!user) return fail("Sign in required", 401);
+    try {
+      const body = (await request.json().catch(() => ({}))) as {
+        reference_type?: string;
+        reference_id?: string;
+        callback_url?: string;
+      };
+      const referenceType = body.reference_type as PaymentReferenceType;
+      const referenceId = String(body.reference_id || "");
+      if (!["order", "course", "campaign", "ticket", "subscription"].includes(referenceType)) {
+        return fail("Choose a valid reference_type", 400);
+      }
+      if (!/^[0-9a-f-]{36}$/i.test(referenceId)) return fail("Choose a valid reference_id", 400);
+      const payable = resolvePayable(referenceType, referenceId, user.id);
+      const origin = new URL(request.url);
+      const callbackUrl =
+        typeof body.callback_url === "string" && body.callback_url.trim()
+          ? body.callback_url.trim()
+          : `${origin.protocol}//${origin.host}/en/payments/return`;
+      const result = await initializePaystackPayment({
+        email: user.email,
+        amountCents: payable.amountCents,
+        referenceType,
+        referenceId,
+        userId: user.id,
+        callbackUrl,
+      });
+      return json(result);
+    } catch (error) {
+      const status = error instanceof AppError ? error.status : 400;
+      return fail(error instanceof Error ? error.message : "Payment initialize failed", status);
     }
   }
   if (key === "orders/pay" || key.endsWith("/pay")) return fail("Payments are confirmed only by the payment provider", 403);

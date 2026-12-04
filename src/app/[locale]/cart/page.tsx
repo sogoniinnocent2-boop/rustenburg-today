@@ -1,0 +1,91 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { localePath, t } from "@/lib/i18n";
+import { HiddenLocale, Money, Notice, PageIntro, button, control } from "@/components/chrome";
+import { cartAction } from "@/server/actions";
+import { listCart } from "@/server/commerce";
+import { currentUser } from "@/server/session";
+
+export default async function CartPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string; notice?: string }>;
+}) {
+  const { locale } = await params;
+  const query = await searchParams;
+  const user = await currentUser();
+  if (!user) redirect(localePath(locale, "/auth/sign-in?next=/cart"));
+  const items = listCart(user.id);
+  const totalCents = items.reduce((sum, item) => sum + Number(item.price_cents || 0) * Number(item.quantity || 0), 0);
+
+  return (
+    <div className="space-y-6">
+      <PageIntro locale={locale} kicker={t(locale, "nav.marketplace")} title="Cart" summary="Items you added stay here until you check out. Checkout creates unpaid marketplace order records; they are paid only after the payment provider confirms." />
+      <Notice error={query.error} notice={query.notice} />
+      {items.length ? (
+        <ul className="space-y-3">
+          {items.map((item) => (
+            <li key={String(item.id)} className="glass-card flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+              <div>
+                <Link className="font-semibold" href={localePath(locale, `/marketplace/${String(item.slug)}`)}>
+                  {String(item.title)}
+                </Link>
+                <p>
+                  <Money cents={Number(item.price_cents)} /> · qty {Number(item.quantity)}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <form action={cartAction} className="flex items-center gap-2">
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="intent" value="update" />
+                  <input type="hidden" name="product" value={String(item.product_id)} />
+                  <input type="hidden" name="return" value="/cart" />
+                  <input name="quantity" type="number" min={0} max={20} defaultValue={Number(item.quantity)} className={`${control} w-20`} />
+                  <button className={button}>Update</button>
+                </form>
+                <form action={cartAction}>
+                  <HiddenLocale locale={locale} />
+                  <input type="hidden" name="intent" value="remove" />
+                  <input type="hidden" name="product" value={String(item.product_id)} />
+                  <input type="hidden" name="return" value="/cart" />
+                  <button className={button}>Remove</button>
+                </form>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm">Your cart is empty. Browse the marketplace to add a listing.</p>
+      )}
+      <p className="text-sm">
+        Subtotal: <Money cents={totalCents} />
+      </p>
+      {items.length ? (
+        <form action={cartAction} className="glass-card max-w-md space-y-3 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="checkout" />
+          <input type="hidden" name="return" value="/cart" />
+          <label className="block text-sm">
+            Fulfilment
+            <select name="fulfilment" className={`${control} mt-1`}>
+              <option value="collection">Collection</option>
+              <option value="delivery">Delivery</option>
+            </select>
+          </label>
+          <label className="block text-sm">
+            Notes
+            <textarea name="notes" className={`${control} mt-1`} rows={2} />
+          </label>
+          <button className={button}>Check out (creates unpaid order)</button>
+        </form>
+      ) : null}
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/marketplace")}>
+          Back to marketplace
+        </Link>
+      </p>
+    </div>
+  );
+}

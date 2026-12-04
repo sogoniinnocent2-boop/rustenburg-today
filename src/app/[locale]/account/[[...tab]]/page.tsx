@@ -3,6 +3,7 @@ import { localePath, t } from "@/lib/i18n";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
 import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
+import { PaystackPayForm } from "@/components/paystack-pay";
 import { deleteAction, deskAction, exportAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction } from "@/server/actions";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
@@ -121,6 +122,7 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
         <p>Content owner account · {verified ? "Email verified." : "Email not verified yet."}</p>
         <p className="max-w-2xl text-sm">This login is for people who keep the public website informative — headlines, department stories and page updates. Open your content desk to publish.</p>
         <div className="flex flex-wrap gap-2 text-sm">
+          <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
           <Link className={`${button}`} href={localePath(locale, "/department")}>Open content desk</Link>
           {roles.some((role) => ["administrator", "editor", "moderator"].includes(role)) ? <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/admin")}>Admin</Link> : null}
           <Link className="rounded-full border px-3 py-1" href={localePath(locale)}>Preview public site</Link>
@@ -134,10 +136,13 @@ function Overview({ locale, userId, roles, verified }: { locale: string; userId:
     <div className="space-y-4">
       <p>Rustenburg Today ID · {verified ? "Email verified." : "Email not verified yet."}</p>
       <div className="flex flex-wrap gap-2 text-sm">
+        <Link className={`${button}`} href={localePath(locale, "/my")}>{t(locale, "hub.mine")}</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community/new")}>Write a post</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/tickets")}>Tickets</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/education")}>Education</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/property")}>Property</Link>
         <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/safetrack")}>SafeTrack</Link>
+        <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/plans")}>Plans</Link>
       </div>
       <p>{t(locale, "points")}: {pointsBalance(userId)}</p>
       <p className="text-sm">{roles.join(", ")}</p>
@@ -322,10 +327,15 @@ function Orders({ locale, userId }: { locale: string; userId: string }) {
   if (!rows.length) return <p>Nothing here yet.</p>;
   return (
     <ul className="space-y-2">{rows.map((row) => (
-      <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5">
+      <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5 space-y-2">
         <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
         <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
-        {row.payment_status === "unpaid" && row.order_status === "placed" ? <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form> : null}
+        {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
+          <div className="flex flex-wrap gap-2">
+            <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
+            <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
+          </div>
+        ) : null}
       </li>
     ))}</ul>
   );

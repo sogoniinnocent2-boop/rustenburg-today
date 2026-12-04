@@ -7,7 +7,7 @@ import { get } from "@/server/db";
 
 export const metadata = { robots: { index: false, follow: false } };
 
-export default async function SafeTrackPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ notice?: string; ref?: string; queued?: string; error?: string }> }) {
+export default async function SafeTrackPage({ params, searchParams }: { params: Promise<{ locale: string }>; searchParams: Promise<{ notice?: string; ref?: string; queued?: string; delivered?: string; error?: string }> }) {
   const { locale } = await params;
   const query = await searchParams;
   const user = await currentUser();
@@ -42,7 +42,7 @@ export default async function SafeTrackPage({ params, searchParams }: { params: 
       {query.error ? <p className="glass-card p-4 text-[#1d4e89]" role="alert">{query.error}</p> : null}
       {query.notice === "sos" ? (
         <p className="glass-card p-4" role="status">
-          Incident {query.ref} is recorded. {query.queued || 0} notification{query.queued === "1" ? "" : "s"} queued. None are marked delivered. SafeTrack did not contact emergency services. If you need help now, call 10111 or 112.
+          SOS saved on the platform (incident {query.ref}). {query.queued || 0} notification{query.queued === "1" ? "" : "s"} queued for authorised contacts. Delivered: {query.delivered === "1" ? "yes" : "false"} — SafeTrack does not claim SMS or push delivery. Emergency services were not contacted. If you need help now, call 10111 or 112.
         </p>
       ) : null}
       {query.notice === "missing" ? <p className="glass-card p-4" role="status">Platform reference {query.ref}. {SAPS_GUIDANCE}</p> : null}
@@ -59,6 +59,7 @@ export default async function SafeTrackPage({ params, searchParams }: { params: 
 
       <section className="glass-card grid gap-4 p-6" aria-labelledby="sos-title">
         <h2 id="sos-title" className="text-2xl font-semibold">Emergency</h2>
+        <p className="text-sm">Three different outcomes: (1) SOS saved on the server, (2) notifications queued — not the same as delivered to a phone, (3) emergency services — SafeTrack never calls them. raiseSos always returns delivered:false.</p>
         <form action={safeTrackAction} className="grid gap-3">
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="intent" value="sos" />
@@ -66,7 +67,7 @@ export default async function SafeTrackPage({ params, searchParams }: { params: 
           <label className="grid gap-1">Optional note for your contacts<input name="note" maxLength={500} className="rounded-xl border border-white/50 bg-white/70 px-3 py-2" /></label>
           <button className="rounded-2xl bg-[#9a3412] px-6 py-5 text-xl font-semibold text-white" type="submit">Send SOS to my authorised contacts</button>
         </form>
-        <p>An SOS tells contacts who already have permission to receive one. It is not a dispatch confirmation.</p>
+        <p>An SOS is saved and may queue alerts for contacts who already have permission. Queued is not delivered. It is not a dispatch confirmation and does not replace 10111 or 112.</p>
       </section>
 
       <section className="glass-card grid gap-3 p-6">

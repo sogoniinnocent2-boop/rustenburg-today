@@ -8,30 +8,77 @@ import { audit, rateLimit, setting } from "./store";
 
 export const QUOTE_CATEGORIES = ["plumbing", "photography", "building", "moving", "mechanic", "catering"] as const;
 
-type Plan = { code: string; name: string; rank: number; price_cents: number; summary: string };
+export type PlanAudience = "personal" | "business" | "school";
 
-export function listPlans(): Plan[] {
+export type Plan = {
+  code: string;
+  name: string;
+  rank: number;
+  price_cents: number;
+  summary: string;
+  audience: PlanAudience;
+  annual_price_cents: number | null;
+  entitlements_json: string;
+  billing_interval: string;
+};
+
+const PLAN_SELECT =
+  "code, name, rank, price_cents, summary, COALESCE(audience, 'business') as audience, annual_price_cents, COALESCE(entitlements_json, '{}') as entitlements_json, COALESCE(billing_interval, 'monthly') as billing_interval";
+
+function parseEntitlements(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const value = JSON.parse(raw) as unknown;
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function listPlans(audience?: PlanAudience | "all"): Plan[] {
   ensureReady();
-  return all<Plan>("SELECT code, name, rank, price_cents, summary FROM commercial_plans WHERE active = 1 ORDER BY rank");
+  if (!audience || audience === "all") {
+    return all<Plan>(`SELECT ${PLAN_SELECT} FROM commercial_plans WHERE active = 1 ORDER BY audience, rank`);
+  }
+  return all<Plan>(`SELECT ${PLAN_SELECT} FROM commercial_plans WHERE active = 1 AND audience = ? ORDER BY rank`, audience);
 }
 
 export function activePlan(userId: string): Plan | null {
   ensureReady();
-  return get<Plan>(
-    `SELECT p.code, p.name, p.rank, p.price_cents, p.summary
-     FROM business_subscriptions s JOIN commercial_plans p ON p.code = s.plan_code
-     WHERE s.user_id = ? AND s.status IN ('active', 'preview') ORDER BY p.rank DESC LIMIT 1`,
-    userId,
-  ) || null;
+  return (
+    get<Plan>(
+      `SELECT p.code, p.name, p.rank, p.price_cents, p.summary,
+              COALESCE(p.audience, 'business') as audience, p.annual_price_cents,
+              COALESCE(p.entitlements_json, '{}') as entitlements_json,
+              COALESCE(p.billing_interval, 'monthly') as billing_interval
+       FROM business_subscriptions s JOIN commercial_plans p ON p.code = s.plan_code
+       WHERE s.user_id = ? AND s.status IN ('active', 'preview') ORDER BY p.rank DESC LIMIT 1`,
+      userId,
+    ) || null
+  );
+}
+
+export function hasEntitlement(userId: string, key: string): boolean {
+  ensureReady();
+  const plan = activePlan(userId);
+  if (!plan) return false;
+  const flags = parseEntitlements(plan.entitlements_json);
+  const value = flags[key];
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value > 0;
+  return Boolean(value);
 }
 
 export function subscribe(user: SessionUser, code: string): { id: string; status: string; amountCents: number } {
   ensureReady();
   assertActive(user);
-  if (user.isMinor) throw new AppError(403, "Business plans are not available on accounts under 18");
-  const plan = get<Plan>("SELECT code, name, rank, price_cents, summary FROM commercial_plans WHERE code = ? AND active = 1", code);
+  const plan = get<Plan>(`SELECT ${PLAN_SELECT} FROM commercial_plans WHERE code = ? AND active = 1`, code);
   if (!plan) throw new AppError(404, "Plan not found");
-  if (plan.code === "enterprise" && plan.price_cents <= 0) throw new AppError(400, "Enterprise checkout stays closed until an administrator sets a price");
+  if (user.isMinor && plan.audience === "business") {
+    throw new AppError(403, "Business plans are not available on accounts under 18");
+  }
+  const closedCheckout = (plan.code === "enterprise" || plan.code === "school_network") && plan.price_cents <= 0;
+  if (closedCheckout) throw new AppError(400, "Enterprise checkout stays closed until an administrator sets a price");
   const current = activePlan(user.id);
   if (current && current.code !== plan.code) throw new AppError(409, "Cancel the current plan before choosing another");
   if (current && current.code === plan.code) throw new AppError(409, "That plan is already active");
@@ -49,7 +96,7 @@ export function subscribe(user: SessionUser, code: string): { id: string; status
     stamp,
     status === "active" ? stamp : null,
   );
-  audit(user.id, "plan.subscribe", "subscription", id, { plan: plan.code, cents: plan.price_cents });
+  audit(user.id, "plan.subscribe", "subscription", id, { plan: plan.code, cents: plan.price_cents, audience: plan.audience });
   return { id, status, amountCents: plan.price_cents };
 }
 
@@ -69,6 +116,88 @@ export function setPlanPrice(user: SessionUser, code: string, priceCents: number
   const changed = run("UPDATE commercial_plans SET price_cents = ? WHERE code = ?", priceCents, code);
   if (!changed) throw new AppError(404, "Plan not found");
   audit(user.id, "plan.price", "plan", code, { cents: priceCents });
+}
+
+export function upsertPlan(
+  user: SessionUser,
+  input: {
+    code: string;
+    name: string;
+    rank: number;
+    priceCents: number;
+    summary: string;
+    audience?: PlanAudience;
+    annualPriceCents?: number | null;
+    entitlements?: Record<string, unknown>;
+    billingInterval?: string;
+    active?: boolean;
+  },
+): void {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "admin.access");
+  const code = input.code.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_").slice(0, 64);
+  if (code.length < 2) throw new AppError(400, "Enter a plan code");
+  if (input.name.trim().length < 2) throw new AppError(400, "Enter a plan name");
+  if (!Number.isInteger(input.rank) || input.rank < 0 || input.rank > 100) throw new AppError(400, "Enter a rank");
+  if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100_000_000) throw new AppError(400, "Enter a price in cents");
+  const audience: PlanAudience = input.audience === "personal" || input.audience === "school" ? input.audience : "business";
+  const entitlementsJson = JSON.stringify(input.entitlements || {});
+  const billingInterval = (input.billingInterval || "monthly").trim().slice(0, 32) || "monthly";
+  const annual =
+    input.annualPriceCents === undefined || input.annualPriceCents === null
+      ? null
+      : Number.isInteger(input.annualPriceCents) && input.annualPriceCents >= 0
+        ? input.annualPriceCents
+        : (() => {
+            throw new AppError(400, "Enter an annual price in cents");
+          })();
+  const active = input.active === false ? 0 : 1;
+  const existing = get("SELECT code FROM commercial_plans WHERE code = ?", code);
+  if (existing) {
+    run(
+      `UPDATE commercial_plans
+       SET name = ?, rank = ?, price_cents = ?, summary = ?, audience = ?, annual_price_cents = ?, entitlements_json = ?, billing_interval = ?, active = ?
+       WHERE code = ?`,
+      input.name.trim().slice(0, 120),
+      input.rank,
+      input.priceCents,
+      input.summary.trim().slice(0, 2000),
+      audience,
+      annual,
+      entitlementsJson,
+      billingInterval,
+      active,
+      code,
+    );
+  } else {
+    run(
+      `INSERT INTO commercial_plans
+        (code, name, rank, price_cents, summary, active, audience, annual_price_cents, entitlements_json, billing_interval)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      code,
+      input.name.trim().slice(0, 120),
+      input.rank,
+      input.priceCents,
+      input.summary.trim().slice(0, 2000),
+      active,
+      audience,
+      annual,
+      entitlementsJson,
+      billingInterval,
+    );
+  }
+  audit(user.id, "plan.upsert", "plan", code, { audience, cents: input.priceCents });
+}
+
+export function setPlanEntitlements(user: SessionUser, code: string, entitlements: Record<string, unknown>): void {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "admin.access");
+  const json = JSON.stringify(entitlements || {});
+  const changed = run("UPDATE commercial_plans SET entitlements_json = ? WHERE code = ?", json, code);
+  if (!changed) throw new AppError(404, "Plan not found");
+  audit(user.id, "plan.entitlements", "plan", code, entitlements);
 }
 
 function rankOf(userId: string): number {
@@ -120,7 +249,9 @@ export function myQuotes(userId: string): Array<Record<string, unknown>> {
 export function featureDeal(user: SessionUser, dealId: string): void {
   ensureReady();
   assertActive(user);
-  if (rankOf(user.id) < 2) throw new AppError(403, "An active Growth plan or above is required to feature a deal");
+  if (rankOf(user.id) < 2 && !hasEntitlement(user.id, "feature_deal")) {
+    throw new AppError(403, "An active Growth plan or above is required to feature a deal");
+  }
   const changed = run("UPDATE deals SET featured = 1, updated_at = ? WHERE id = ? AND owner_id = ? AND deleted_at IS NULL", new Date().toISOString(), dealId, user.id);
   if (!changed) throw new AppError(404, "Deal not found");
   audit(user.id, "deal.feature", "deal", dealId);

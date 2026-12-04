@@ -106,6 +106,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyArticleLocation(db);
   applyNewsDisplay(db);
   applyEliteLearnersLicenceBrand(db);
+  applyPlatformCompletion(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -146,6 +147,136 @@ function applyEliteLearnersLicenceBrand(db: DatabaseSync): void {
     "0022_elite_learners_licence_brand",
     new Date().toISOString(),
   );
+}
+
+/** Platform completion: personal/school plans, cart, education hub. Additive only. */
+function applyPlatformCompletion(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0023_platform_completion")) return;
+
+  addColumn(db, "commercial_plans", "audience", "TEXT NOT NULL DEFAULT 'business'");
+  addColumn(db, "commercial_plans", "annual_price_cents", "INTEGER");
+  addColumn(db, "commercial_plans", "entitlements_json", "TEXT NOT NULL DEFAULT '{}'");
+  addColumn(db, "commercial_plans", "billing_interval", "TEXT NOT NULL DEFAULT 'monthly'");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cart_items (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      product_id TEXT NOT NULL REFERENCES products(id),
+      quantity INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, product_id)
+    );
+    CREATE TABLE IF NOT EXISTS schools (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL REFERENCES users(id),
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL,
+      contact_email TEXT,
+      location_id TEXT,
+      verification_status TEXT NOT NULL DEFAULT 'unverified',
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS education_challenges (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      cadence TEXT NOT NULL,
+      grade_band TEXT,
+      prompt TEXT NOT NULL,
+      answer_key TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'published',
+      starts_at TEXT,
+      ends_at TEXT,
+      created_by TEXT REFERENCES users(id),
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS education_challenge_attempts (
+      id TEXT PRIMARY KEY,
+      challenge_id TEXT NOT NULL REFERENCES education_challenges(id),
+      user_id TEXT NOT NULL REFERENCES users(id),
+      answer TEXT NOT NULL,
+      correct INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS education_game_scores (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      game TEXT NOT NULL,
+      score INTEGER NOT NULL,
+      detail_json TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+
+  const stamp = new Date().toISOString();
+  const insertPlan = db.prepare(
+    `INSERT OR IGNORE INTO commercial_plans
+      (code, name, rank, price_cents, summary, active, audience, annual_price_cents, entitlements_json, billing_interval)
+     VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, 'monthly')`,
+  );
+
+  const personal: Array<[string, string, number, number, string, string, number | null, string]> = [
+    ["personal_free", "Community Free", 0, 0, "News, notices, community posts, core lessons, Elite Learner's Licence Practice and education games stay free for residents.", "personal", null, "{}"],
+    ["personal_plus", "Rustenburg Plus", 1, 2900, "Personal alerts and saved-city extras on top of free community access.", "personal", 29000, JSON.stringify({ advanced_alerts: true })],
+    ["personal_family", "Family", 2, 5900, "Family-oriented personal plan with shared learner slots for the household.", "personal", 59000, JSON.stringify({ advanced_alerts: true, family_slots: 3 })],
+    ["personal_premium", "Premium", 3, 7900, "Full personal package with alerts and extra family slots.", "personal", 79000, JSON.stringify({ advanced_alerts: true, family_slots: 5 })],
+  ];
+  for (const plan of personal) insertPlan.run(...plan);
+
+  const school: Array<[string, string, number, number, string, string, number | null, string]> = [
+    ["school_public", "Public learning access", 0, 0, "Published challenges and public education games stay free for schools and learners.", "school", null, "{}"],
+    ["school_starter", "School Starter", 1, 19900, "School profile tools and classroom challenge posting.", "school", 199000, JSON.stringify({ advanced_alerts: true })],
+    ["school_growth", "School Growth", 2, 49900, "Starter school tools plus wider classroom coordination.", "school", 499000, JSON.stringify({ advanced_alerts: true, quotes: true })],
+    ["school_professional", "School Professional", 3, 99900, "Full school package for larger campuses.", "school", 999000, JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+    ["school_network", "School Network", 4, 0, "Enterprise-style school network. Checkout stays closed until an administrator sets a price.", "school", null, JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+  ];
+  for (const plan of school) insertPlan.run(...plan);
+
+  db.prepare("UPDATE commercial_plans SET price_cents = 9900 WHERE code = 'starter'").run();
+  db.prepare("UPDATE commercial_plans SET price_cents = 24900 WHERE code = 'growth'").run();
+  db.prepare("UPDATE commercial_plans SET price_cents = 49900 WHERE code = 'professional'").run();
+  db.prepare("UPDATE commercial_plans SET name = 'Free Business Profile' WHERE code = 'free'").run();
+
+  const entitlements: Array<[string, string, string]> = [
+    ["free", "business", "{}"],
+    ["starter", "business", JSON.stringify({ quotes: true })],
+    ["growth", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
+    ["professional", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
+    ["business_plus", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
+    ["enterprise", "business", JSON.stringify({ quotes: true, feature_deal: true, advanced_alerts: true })],
+    ["personal_free", "personal", "{}"],
+    ["personal_plus", "personal", JSON.stringify({ advanced_alerts: true })],
+    ["personal_family", "personal", JSON.stringify({ advanced_alerts: true, family_slots: 3 })],
+    ["personal_premium", "personal", JSON.stringify({ advanced_alerts: true, family_slots: 5 })],
+    ["school_public", "school", "{}"],
+    ["school_starter", "school", JSON.stringify({ advanced_alerts: true })],
+    ["school_growth", "school", JSON.stringify({ advanced_alerts: true, quotes: true })],
+    ["school_professional", "school", JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+    ["school_network", "school", JSON.stringify({ advanced_alerts: true, quotes: true, feature_deal: true })],
+  ];
+  const setEntitlements = db.prepare("UPDATE commercial_plans SET entitlements_json = ?, audience = ? WHERE code = ?");
+  for (const [code, audience, json] of entitlements) setEntitlements.run(json, audience, code);
+
+  const challenges: Array<[string, string, string, string, string, string, string]> = [
+    ["challenge-math-add", "Rustenburg maths warm-up", "math", "daily", "grade 4-6", "What is 24 + 18?", "42"],
+    ["challenge-spell-rustenburg", "Local spelling check", "spelling", "weekly", "grade 5-7", "Spell the name of this city correctly (one word): the platinum city near the Magaliesberg.", "rustenburg"],
+    ["challenge-geo-nw", "North West geography", "geography", "weekly", "grade 6-9", "Rustenburg is in which South African province?", "north west"],
+  ];
+  const insertChallenge = db.prepare(
+    `INSERT OR IGNORE INTO education_challenges
+      (id, title, subject, cadence, grade_band, prompt, answer_key, status, starts_at, ends_at, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'published', NULL, NULL, NULL, ?)`,
+  );
+  for (const row of challenges) insertChallenge.run(...row, stamp);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0023_platform_completion", stamp);
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

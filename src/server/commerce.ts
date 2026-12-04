@@ -412,6 +412,128 @@ export function createOrder(user: SessionUser, productId: string, quantity: numb
   return { id, paymentStatus: "unpaid" };
 }
 
+export function addToCart(user: SessionUser, productId: string, quantity = 1): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  const product = get<{ seller_id: string; listing_status: string }>("SELECT seller_id, listing_status FROM products WHERE id = ?", productId);
+  if (!product || product.listing_status !== "published") throw new AppError(404, "Listing not found");
+  if (product.seller_id === user.id) throw new AppError(400, "You cannot buy your own listing");
+  const qty = Math.max(1, Math.min(20, Math.floor(quantity || 1)));
+  const stamp = new Date().toISOString();
+  const existing = get<{ id: string; quantity: number }>("SELECT id, quantity FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (existing) {
+    const next = Math.max(1, Math.min(20, existing.quantity + qty));
+    run("UPDATE cart_items SET quantity = ?, updated_at = ? WHERE id = ?", next, stamp, existing.id);
+    return existing.id;
+  }
+  const id = newId();
+  run(
+    "INSERT INTO cart_items (id, user_id, product_id, quantity, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+    id,
+    user.id,
+    productId,
+    qty,
+    stamp,
+    stamp,
+  );
+  return id;
+}
+
+export function updateCartItem(user: SessionUser, productId: string, quantity: number): void {
+  ensureReady();
+  assertActive(user);
+  const item = get<{ id: string }>("SELECT id FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (!item) throw new AppError(404, "Cart item not found");
+  const qty = Math.floor(quantity);
+  if (qty <= 0) {
+    run("DELETE FROM cart_items WHERE id = ?", item.id);
+    return;
+  }
+  if (qty > 20) throw new AppError(400, "Quantity must be between 1 and 20");
+  run("UPDATE cart_items SET quantity = ?, updated_at = ? WHERE id = ?", qty, new Date().toISOString(), item.id);
+}
+
+export function removeFromCart(user: SessionUser, productId: string): void {
+  ensureReady();
+  assertActive(user);
+  const changed = run("DELETE FROM cart_items WHERE user_id = ? AND product_id = ?", user.id, productId);
+  if (!changed) throw new AppError(404, "Cart item not found");
+}
+
+export function listCart(userId: string): Array<Record<string, unknown>> {
+  ensureReady();
+  return all(
+    `SELECT c.id, c.product_id, c.quantity, c.updated_at, p.title, p.slug, p.price_cents, p.seller_id, p.listing_status
+     FROM cart_items c JOIN products p ON p.id = c.product_id
+     WHERE c.user_id = ?
+     ORDER BY c.updated_at DESC`,
+    userId,
+  );
+}
+
+export function checkoutCart(
+  user: SessionUser,
+  fulfilment: "collection" | "delivery",
+  notes?: string,
+): { id: string; paymentStatus: "unpaid"; orderIds: string[] } {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "marketplace.buy");
+  const items = all<{ product_id: string; quantity: number; seller_id: string; price_cents: number; title: string; listing_status: string }>(
+    `SELECT c.product_id, c.quantity, p.seller_id, p.price_cents, p.title, p.listing_status
+     FROM cart_items c JOIN products p ON p.id = c.product_id
+     WHERE c.user_id = ?`,
+    user.id,
+  );
+  if (!items.length) throw new AppError(400, "Your cart is empty");
+  for (const item of items) {
+    if (item.listing_status !== "published") throw new AppError(400, "A cart listing is no longer available");
+    if (item.seller_id === user.id) throw new AppError(400, "You cannot buy your own listing");
+  }
+  const bySeller = new Map<string, typeof items>();
+  for (const item of items) {
+    const group = bySeller.get(item.seller_id) || [];
+    group.push(item);
+    bySeller.set(item.seller_id, group);
+  }
+  const orderIds: string[] = [];
+  const stamp = new Date().toISOString();
+  transaction(() => {
+    for (const [sellerId, group] of bySeller) {
+      const id = newId();
+      const total = group.reduce((sum, item) => sum + item.price_cents * item.quantity, 0);
+      run(
+        "INSERT INTO marketplace_orders (id, buyer_id, seller_id, total_cents, order_status, payment_status, fulfilment, notes, created_at, updated_at) VALUES (?, ?, ?, ?, 'placed', 'unpaid', ?, ?, ?, ?)",
+        id,
+        user.id,
+        sellerId,
+        total,
+        fulfilment,
+        notes || null,
+        stamp,
+        stamp,
+      );
+      for (const item of group) {
+        run(
+          "INSERT INTO marketplace_order_items (id, order_id, product_id, quantity, unit_price_cents) VALUES (?, ?, ?, ?, ?)",
+          newId(),
+          id,
+          item.product_id,
+          item.quantity,
+          item.price_cents,
+        );
+      }
+      orderIds.push(id);
+      const titles = group.map((item) => item.title).join(", ");
+      notify(sellerId, "order", "New order request", `${titles} — payment is not confirmed`, `/marketplace/orders/${id}`);
+      audit(user.id, "order.create", "order", id, { cart: true, items: group.length });
+    }
+    run("DELETE FROM cart_items WHERE user_id = ?", user.id);
+  });
+  return { id: orderIds[0], paymentStatus: "unpaid", orderIds };
+}
+
 export function cancelUnpaidOrder(user: SessionUser, orderId: string): void {
   ensureReady();
   assertActive(user);

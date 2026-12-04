@@ -1,0 +1,94 @@
+import Link from "next/link";
+import { localePath } from "@/lib/i18n";
+import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
+import { educationAction } from "@/server/actions";
+import { memoryBoard } from "@/server/commercial";
+import { anonymizeLearnerName, educationGameLeaders, mathBattleRound } from "@/server/education";
+import { currentUser } from "@/server/session";
+
+export default async function EducationGamesPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; points?: string }>;
+}) {
+  const { locale } = await params;
+  const query = await searchParams;
+  const user = await currentUser();
+  const mathLeaders = educationGameLeaders("math_battle", Boolean(user?.isMinor));
+  const memoryLeaders = memoryBoard().map((row) => ({
+    ...row,
+    name: anonymizeLearnerName(row.name, Boolean(user?.isMinor)),
+  }));
+  const mathRound = mathBattleRound();
+  const notice =
+    query.notice === "score"
+      ? `Score recorded${query.points ? `: ${query.points} points` : ""}.`
+      : query.notice;
+
+  return (
+    <div className="space-y-8">
+      <PageIntro
+        locale={locale}
+        kicker="Education"
+        title="Practice games"
+        summary="Short arithmetic, memory and geography practice. Scores are recorded on your account. Under-18 leaderboards show Learner instead of names."
+      />
+      <Notice error={query.error} notice={notice} />
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/education")}>
+          Back to education hub
+        </Link>
+      </p>
+
+      {user ? (
+        <form action={educationAction} className="glass-card space-y-3 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="math" />
+          <input type="hidden" name="return" value="/education/games" />
+          <h2 className="font-serif text-2xl">Math battle</h2>
+          {mathRound.map((item, index) => (
+            <Field key={item.prompt} label={item.prompt}>
+              <input name={`a${index}`} type="number" required className={control} />
+            </Field>
+          ))}
+          <button className={button}>Record score</button>
+        </form>
+      ) : (
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/education/games")}>
+            Sign in
+          </Link>{" "}
+          to play.
+        </p>
+      )}
+
+      {user ? (
+        <form action={educationAction} className="glass-card grid max-w-md gap-2 p-4">
+          <HiddenLocale locale={locale} />
+          <input type="hidden" name="intent" value="memory" />
+          <input type="hidden" name="return" value="/education/games" />
+          <h2 className="font-serif text-2xl">Memory round</h2>
+          <p className="text-sm text-muted">After you finish a memory board elsewhere, enter the move count and seconds to record it here too.</p>
+          <Field label="Moves">
+            <input name="moves" type="number" min={6} max={80} required className={control} />
+          </Field>
+          <Field label="Seconds">
+            <input name="seconds" type="number" min={1} max={3600} required className={control} />
+          </Field>
+          <button className={button}>Record memory round</button>
+        </form>
+      ) : null}
+
+      <section className="glass-card space-y-2 p-4">
+        <h2 className="font-serif text-2xl">Leaders</h2>
+        {user?.isMinor ? <p className="text-xs text-muted">Names are shown as Learner for under-18 privacy. Messaging is not offered on this page.</p> : null}
+        <h3 className="font-semibold">Math</h3>
+        {mathLeaders.length ? mathLeaders.map((row, index) => <p key={`m-${index}`} className="text-sm">{row.name} · {row.score}</p>) : <p className="text-sm text-muted">No math scores yet.</p>}
+        <h3 className="font-semibold">Memory</h3>
+        {memoryLeaders.length ? memoryLeaders.map((row, index) => <p key={`mem-${index}`} className="text-sm">{row.name} · {row.moves} moves · {row.seconds}s</p>) : <p className="text-sm text-muted">No memory rounds yet.</p>}
+      </section>
+    </div>
+  );
+}

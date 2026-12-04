@@ -253,6 +253,11 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
             Card and wallet checkout is not active yet ({payments.reason}) Listings can be browsed; paid checkout stays off until a payment provider is configured and verified.
           </p>
         ) : null}
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/cart")}>
+            Open cart
+          </Link>
+        </p>
         {grid(locale, listProducts({ q, category }), (item) => ({ href: `/marketplace/${item.slug}`, title: String(item.title), excerpt: String(item.description), meta: formatRand(item.price_cents) }))}
       </div>
     );
