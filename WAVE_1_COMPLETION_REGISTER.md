@@ -7,7 +7,7 @@
 
 | Feature | Status | Evidence | Remaining |
 | --- | --- | --- | --- |
-| Paystack (server + webhook mocks) | **PASS** (unit) | `tests/paystack.test.ts` — init, signature, verify, provider status gates | Live/sandbox keys + successful real charge not proven this wave |
+| Paystack (server + webhook mocks) | **PARTIAL** | Unit: `tests/paystack.test.ts` — init, signature, verify, provider status gates. Mock e2e: `tests/paystack-subscription-e2e.test.ts` — sandbox `payment_mode` + process-only `PAYSTACK_*` env, unpaid `personal_plus` → `initializePaystackPayment` → `charge.success` webhook → active + `period_end` + entitlement; duplicate webhook idempotent | Live/sandbox keys + successful real charge not proven this wave |
 | Subscriptions / plans | **PASS** (unit) | `tests/subscriptions-cart-education.test.ts`; `listPlans` audiences in `tests/integration-routes.test.ts`; prod GET `/en/plans` 200 in `evidence/wave1-staging/integration-smoke.json` | Browser subscribe E2E; paid plan charge path |
 | Cart | **PASS** (unit) / **PARTIAL** (browser) | Unit: cart add → unpaid order in `subscriptions-cart-education.test.ts`. Browser: `/en/cart` **404 on production** (branch route not deployed) — smoke `PARTIAL` | Deploy wave1; browser cart checkout E2E |
 | Tickets QR / promo / early-bird | **PASS** (unit) | `tests/platform.test.ts` — `scanTicket`, promo `SAVE20`, early-bird `salesStart` windows; UI QR helper on tickets page | Browser scan/promo E2E; offline scanner product claim not made |

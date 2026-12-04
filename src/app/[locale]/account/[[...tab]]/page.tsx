@@ -17,7 +17,7 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
-import { listBeneficiaryPayoutObligations, listUserPayments } from "@/server/payments";
+import { listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 
 const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
@@ -439,6 +439,8 @@ function SellerStatement({ locale, userId }: { locale: string; userId: string })
 function Billing({ locale, userId }: { locale: string; userId: string }) {
   const rows = listUserPayments(userId);
   const payouts = listBeneficiaryPayoutObligations(userId);
+  const payoutCsv = listMyPayoutObligationsCsv(userId);
+  const payoutCsvHref = `data:text/csv;charset=utf-8,${encodeURIComponent(payoutCsv)}`;
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">Payment history from verified and pending records on your account. This page cannot invent or mark payments.</p>
@@ -448,6 +450,10 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
         <Link className="font-semibold" href={localePath(locale, "/my")}>My Rustenburg</Link>
         {" · "}
         <Link className="font-semibold" href={localePath(locale, "/account/seller")}>Full seller / organiser statement</Link>
+        {" · "}
+        <a className="font-semibold" href={payoutCsvHref} download="seller-payout-statement.csv">
+          Download statement CSV
+        </a>
       </p>
       {rows.length ? (
         <ul className="space-y-2">

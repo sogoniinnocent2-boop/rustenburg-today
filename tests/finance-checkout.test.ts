@@ -14,6 +14,7 @@ import { useTestDatabase } from "../src/server/init";
 import {
   applyPaymentWebhook,
   listMyPayoutObligations,
+  listMyPayoutObligationsCsv,
   listOwedPayoutObligations,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
@@ -380,4 +381,7 @@ test("seller statement lists beneficiary payout obligations read-only", () => {
   assert.equal(line.fee_cents, 160);
   assert.equal(line.net_cents, 7840);
   assert.equal(listMyPayoutObligations(buyer.id).some((row) => row.reference_id === order.id), false);
+  const csv = listMyPayoutObligationsCsv(seller.id);
+  assert.match(csv, /^id,reference_type,reference_id,gross_cents,fee_cents,net_cents,status,created_at,notes\n/);
+  assert.match(csv, new RegExp(`${order.id},8000,160,7840,owed`));
 });

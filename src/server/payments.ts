@@ -178,6 +178,36 @@ export function listBeneficiaryPayoutObligations(userId: string): SellerPayoutOb
   return listMyPayoutObligations(userId);
 }
 
+function csvEscape(value: string): string {
+  if (/[",\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+/** CSV string for seller/organiser statement download (account billing). */
+export function listMyPayoutObligationsCsv(userId: string, limit = 100): string {
+  const rows = listMyPayoutObligations(userId, limit);
+  const header = ["id", "reference_type", "reference_id", "gross_cents", "fee_cents", "net_cents", "status", "created_at", "notes"];
+  const lines = [header.join(",")];
+  for (const row of rows) {
+    lines.push(
+      [
+        row.id,
+        row.reference_type,
+        row.reference_id,
+        String(row.gross_cents),
+        String(row.fee_cents),
+        String(row.net_cents),
+        row.status,
+        row.created_at,
+        row.notes ?? "",
+      ]
+        .map((cell) => csvEscape(cell))
+        .join(","),
+    );
+  }
+  return `${lines.join("\n")}\n`;
+}
+
 export function fulfilVerifiedPayment(
   referenceType: PaymentReferenceType,
   referenceId: string,
