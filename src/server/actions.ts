@@ -27,7 +27,7 @@ import { applyToJob, completeLesson, createCourse, createEvent, createJob, creat
 import { addToCart, cancelUnpaidOrder, checkoutCart, createCampaign, createOrder, createProduct, createProductReview, enquireAboutBusiness, enquireAboutProduct, registerBusiness, removeFromCart, reviewCampaign, updateCartItem, updateSellerFulfilmentStatus, verifyBusiness, verifyCampaignPayment, moderateProduct, type SellerFulfilmentStatus } from "./commerce";
 import { assertPaystackCheckoutEnabled, setFinanceFeeSettings } from "./finance";
 import { initializePaystackPayment, markPayoutObligationPaidOffline, resolvePayable, type PaymentReferenceType } from "./payments";
-import { attemptChallenge, createHomework, decideTutorBooking, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
+import { attemptChallenge, codingChallengeSet, createHomework, decideTutorBooking, gradeCodingChallenge, gradeMathBattle, gradeTypingChallenge, mathBattleRound, recordEducationGameScore, registerSchool, requestTutorBooking, reviewHomework, submitHomework, updateSchoolAnnouncement } from "./education";
 import { redeemOffer, reportContent, resolveReport, sendMessage, toggleBookmark } from "./engage";
 import { createPodcast, addEpisode, createVideo, moderateVideo, requestSong, submitMusic, upsertTalent, applyAudition, createAudition } from "./media";
 import { subscribeAlert, setPreference, markNotificationsRead, followTopic, followStory, subscribeOfficialNews, unsubscribeOfficialNews } from "./alerts";
@@ -1516,6 +1516,13 @@ export async function educationAction(form: FormData): Promise<void> {
         total: graded.total,
         seconds: seconds ?? null,
       });
+      redirect(`/${locale}${next}?notice=score&points=${graded.score}`);
+    } else if (intent === "coding") {
+      const set = codingChallengeSet();
+      if (!set.length) throw new AppError(404, "No coding practice questions are on file");
+      const picked = set.map((_, index) => Number(text(form, `c${index}`)));
+      const graded = gradeCodingChallenge(picked);
+      recordEducationGameScore(user, "coding", graded.score, { correct: graded.correct, total: graded.total });
       redirect(`/${locale}${next}?notice=score&points=${graded.score}`);
     } else if (intent === "geography") {
       const result = attemptChallenge(user, text(form, "challenge") || "challenge-geo-nw", text(form, "answer"));

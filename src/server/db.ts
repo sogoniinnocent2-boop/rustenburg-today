@@ -116,6 +116,7 @@ function applyMigrations(db: DatabaseSync): void {
   applySubscriptionPeriodAndJobKind(db);
   applyRenewalReminder(db);
   applyPayoutObligations(db);
+  applyCodingChallengeQuestions(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -499,6 +500,49 @@ function applyPayoutObligations(db: DatabaseSync): void {
     "0032_payout_obligations",
     new Date().toISOString(),
   );
+}
+
+/** Original multiple-choice coding practice (variables / loops). Scores record as education_game_scores game=coding. */
+function applyCodingChallengeQuestions(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0033_coding_challenge")) return;
+
+  const stamp = new Date().toISOString();
+  const insertQuestion = db.prepare(
+    "INSERT OR IGNORE INTO practice_questions (id, track, position, prompt, options_json, correct_index, note) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  );
+  const coding: Array<[string, string, number, string, string, number, string]> = [
+    [
+      "coding-var-name",
+      "coding",
+      1,
+      "In most beginner coding lessons, which word best describes a named box that holds a value you can reuse later?",
+      JSON.stringify(["A variable", "A province", "A bursary form"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+    [
+      "coding-loop-repeat",
+      "coding",
+      2,
+      "What do loops help a program do?",
+      JSON.stringify(["Repeat a set of steps while a condition holds", "Delete your password", "Replace a school timetable"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+    [
+      "coding-loop-count",
+      "coding",
+      3,
+      "A counter starts at 0. A loop adds 1 three times. What is the counter after the loop finishes?",
+      JSON.stringify(["3", "0", "30"]),
+      0,
+      "Original Rustenburg Today practice — not a formal exam.",
+    ],
+  ];
+  for (const row of coding) insertQuestion.run(...row);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0033_coding_challenge", stamp);
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

@@ -137,6 +137,47 @@ export function listOwedPayoutObligations(limit = 50): Array<{
   );
 }
 
+export type SellerPayoutObligation = {
+  id: string;
+  reference_type: string;
+  reference_id: string;
+  gross_cents: number;
+  fee_cents: number;
+  net_cents: number;
+  /** owed | paid_offline | cancelled — "scheduled" in UI copy means owed, awaiting offline bank transfer */
+  status: string;
+  created_at: string;
+  notes: string | null;
+};
+
+/** @deprecated Prefer SellerPayoutObligation */
+export type MyPayoutObligation = SellerPayoutObligation;
+
+/**
+ * Seller/organiser statement lines for one beneficiary.
+ * Honest ledger only: obligations stay owed until an admin marks paid_offline.
+ * No Paystack Transfer / automatic bank payout exists yet — bank settlement stays offline.
+ * Remaining provider Transfer / settlement work: WAVE_1_COMPLETION_REGISTER.md.
+ */
+export function listMyPayoutObligations(userId: string, limit = 100): SellerPayoutObligation[] {
+  ensureReady();
+  if (!userId.trim()) return [];
+  return all(
+    `SELECT id, reference_type, reference_id, gross_cents, fee_cents, net_cents, status, created_at, notes
+     FROM payout_obligations
+     WHERE beneficiary_user_id = ?
+     ORDER BY CASE status WHEN 'owed' THEN 0 WHEN 'paid_offline' THEN 1 ELSE 2 END, created_at DESC
+     LIMIT ?`,
+    userId,
+    Math.min(Math.max(limit, 1), 200),
+  );
+}
+
+/** Alias used by the account seller statement tab. */
+export function listBeneficiaryPayoutObligations(userId: string): SellerPayoutObligation[] {
+  return listMyPayoutObligations(userId);
+}
+
 export function fulfilVerifiedPayment(
   referenceType: PaymentReferenceType,
   referenceId: string,

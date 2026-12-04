@@ -446,6 +446,8 @@ export type OrganiserEventReport = {
   refundRequested: number;
   unpaidHolds: number;
   grossPaidCents: number;
+  /** Sum of owed payout obligation net for this event's paid ticket orders. Not an automatic bank payout. */
+  owedPayoutNetCents: number;
 };
 
 /** Attendance and sales for one event — organiser_id (or administrator) only. */
@@ -515,6 +517,18 @@ export function organiserEventReport(user: SessionUser, eventId: string): Organi
     { soldPaid: 0, checkedIn: 0, refundRequested: 0, unpaidHolds: 0, grossPaidCents: 0 },
   );
 
+  const owedRow = get<{ owedPayoutNetCents: number }>(
+    `SELECT COALESCE(SUM(p.net_cents), 0) as owedPayoutNetCents
+     FROM payout_obligations p
+     JOIN ticket_orders o ON o.id = p.reference_id
+     WHERE p.reference_type = 'ticket'
+       AND p.status = 'owed'
+       AND p.beneficiary_user_id = ?
+       AND o.event_id = ?`,
+    event.organiser_id,
+    eventId,
+  );
+
   return {
     eventId: event.id,
     title: event.title,
@@ -530,6 +544,7 @@ export function organiserEventReport(user: SessionUser, eventId: string): Organi
       grossPaidCents: Number(row.grossPaidCents),
     })),
     ...totals,
+    owedPayoutNetCents: Number(owedRow?.owedPayoutNetCents ?? 0),
   };
 }
 

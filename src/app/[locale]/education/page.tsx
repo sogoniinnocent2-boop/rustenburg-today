@@ -61,6 +61,10 @@ export default async function EducationPage({
           Open games desk
         </Link>
         {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/education/careers")}>
+          Career explorer
+        </Link>
+        {" · "}
         <Link className="font-semibold" href={localePath(locale, "/learners-licence")}>
           Elite Learner&apos;s Licence Practice
         </Link>

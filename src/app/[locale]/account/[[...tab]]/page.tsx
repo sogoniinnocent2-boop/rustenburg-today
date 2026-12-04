@@ -17,10 +17,10 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
-import { listUserPayments } from "@/server/payments";
+import { listBeneficiaryPayoutObligations, listUserPayments } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 
-const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
+const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
 
 export default async function AccountPage({ params, searchParams }: { params: Promise<{ locale: string; tab?: string[] }>; searchParams: Promise<{ error?: string; notice?: string; conversation?: string }> }) {
   const { locale, tab } = await params;
@@ -32,7 +32,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
   return (
     <div className="account-shell">
       <nav className="glass-card space-y-3 p-3 text-sm" aria-label="Account">
-        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "billing", "events", "courses", "rewards", "advertisements", "alerts"]]] as const).map(([label, items]) => (
+        {([["Identity", ["overview", "profile", "security", "privacy", "deletion"]], ["Your work", ["messages", "notifications", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"]]] as const).map(([label, items]) => (
           <div key={label}>
             <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted">{label}</p>
             {items.map((item) => <Link key={item} className={item === active ? "nav-link font-bold text-emerald" : "nav-link"} href={localePath(locale, `/account/${item === "overview" ? "" : item}`)} aria-current={item === active ? "page" : undefined}>{item}</Link>)}
@@ -70,6 +70,7 @@ export default async function AccountPage({ params, searchParams }: { params: Pr
         {active === "listings" ? <List sql="SELECT id, title, listing_status as status FROM products WHERE seller_id = ?" userId={user.id} /> : null}
         {active === "applications" ? <Applications locale={locale} userId={user.id} /> : null}
         {active === "orders" ? <Orders locale={locale} userId={user.id} /> : null}
+        {active === "seller" ? <SellerStatement locale={locale} userId={user.id} /> : null}
         {active === "billing" ? <Billing locale={locale} userId={user.id} /> : null}
         {active === "alerts" ? <JobAlerts locale={locale} userId={user.id} /> : null}
         {active === "events" ? <List sql="SELECT event_id as id, registration_status as title, registration_status as status FROM event_registrations WHERE user_id = ?" userId={user.id} /> : null}
@@ -334,38 +335,110 @@ function Messages({ locale, userId, conversation }: { locale: string; userId: st
 
 function Orders({ locale, userId }: { locale: string; userId: string }) {
   const rows = all<{ id: string; payment_status: string; order_status: string; side: string }>("SELECT id, payment_status, order_status, CASE WHEN buyer_id = ? THEN 'buyer' ELSE 'seller' END as side FROM marketplace_orders WHERE buyer_id = ? OR seller_id = ? ORDER BY created_at DESC", userId, userId, userId);
-  if (!rows.length) return <p>Nothing here yet.</p>;
+  if (!rows.length) {
+    return (
+      <div className="space-y-3">
+        <p>Nothing here yet.</p>
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+            Open seller payout statement
+          </Link>
+        </p>
+      </div>
+    );
+  }
   return (
-    <ul className="space-y-2">{rows.map((row) => (
-      <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5 space-y-2">
-        <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
-        <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
-        {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
-          <div className="flex flex-wrap gap-2">
-            <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
-            <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
-          </div>
-        ) : null}
-        {row.side === "seller" && row.payment_status === "paid" ? (
-          <form action={orderAction} className="flex flex-wrap items-center gap-2">
-            <HiddenLocale locale={locale} />
-            <input type="hidden" name="intent" value="fulfil" />
-            <input type="hidden" name="id" value={row.id} />
-            <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
-              <option value="collection_ready">Collection ready</option>
-              <option value="shipped">Shipped</option>
-              <option value="completed">Completed</option>
-            </select>
-            <button className={button}>Update fulfilment</button>
-          </form>
-        ) : null}
-      </li>
-    ))}</ul>
+    <div className="space-y-3">
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/account/seller")}>
+          Open seller payout statement
+        </Link>
+      </p>
+      <ul className="space-y-2">{rows.map((row) => (
+        <li key={row.id} className="rounded-2xl bg-white p-3 dark:bg-white/5 space-y-2">
+          <p>{row.side === "buyer" ? "You ordered" : "A customer ordered"} · {row.payment_status} · {row.order_status}</p>
+          <p className="text-sm">Payment stays unpaid until the payment provider confirms it. This page cannot mark an order paid.</p>
+          {row.side === "buyer" && row.payment_status === "unpaid" && row.order_status === "placed" ? (
+            <div className="flex flex-wrap gap-2">
+              <PaystackPayForm locale={locale} referenceType="order" referenceId={row.id} returnPath="/account/orders" />
+              <form action={orderAction}><HiddenLocale locale={locale} /><input type="hidden" name="intent" value="cancel" /><input type="hidden" name="id" value={row.id} /><button className={button}>Cancel unpaid order</button></form>
+            </div>
+          ) : null}
+          {row.side === "seller" && row.payment_status === "paid" ? (
+            <form action={orderAction} className="flex flex-wrap items-center gap-2">
+              <HiddenLocale locale={locale} />
+              <input type="hidden" name="intent" value="fulfil" />
+              <input type="hidden" name="id" value={row.id} />
+              <select name="status" className={control} defaultValue={["collection_ready", "shipped", "completed"].includes(row.order_status) ? row.order_status : "collection_ready"}>
+                <option value="collection_ready">Collection ready</option>
+                <option value="shipped">Shipped</option>
+                <option value="completed">Completed</option>
+              </select>
+              <button className={button}>Update fulfilment</button>
+            </form>
+          ) : null}
+        </li>
+      ))}</ul>
+    </div>
+  );
+}
+
+function payoutStatusLabel(status: string): string {
+  if (status === "owed") return "owed · scheduled for offline bank transfer";
+  if (status === "paid_offline") return "paid offline";
+  return status;
+}
+
+function SellerStatement({ locale, userId }: { locale: string; userId: string }) {
+  const rows = listBeneficiaryPayoutObligations(userId);
+  const owed = rows.filter((row) => row.status === "owed");
+  const owedTotal = owed.reduce((sum, row) => sum + row.net_cents, 0);
+  return (
+    <div className="space-y-4">
+      <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
+      <p className="text-sm text-muted">
+        Read-only ledger after verified marketplace or ticket payments. Lines stay owed (scheduled for offline settlement) until an administrator marks paid_offline after a manual bank transfer.
+        Bank transfer is offline until a provider payout product (for example Paystack Transfer) exists — this page cannot auto-pay your bank account.
+      </p>
+      <p className="text-sm">
+        Currently owed (net): <Money cents={owedTotal} /> · {owed.length} open obligation{owed.length === 1 ? "" : "s"}
+      </p>
+      <p className="text-sm">
+        <Link className="font-semibold" href={localePath(locale, "/account/billing")}>
+          Billing
+        </Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/account/orders")}>
+          Orders
+        </Link>
+      </p>
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={row.id} className="space-y-1 rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+              <p>
+                {row.reference_type} · {payoutStatusLabel(row.status)}
+              </p>
+              <p>
+                Gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net <Money cents={row.net_cents} />
+              </p>
+              <p className="text-muted">
+                {row.created_at.slice(0, 19).replace("T", " ")}
+                {row.notes ? ` · ${row.notes}` : ""}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No payout obligations on this account yet.</p>
+      )}
+    </div>
   );
 }
 
 function Billing({ locale, userId }: { locale: string; userId: string }) {
   const rows = listUserPayments(userId);
+  const payouts = listBeneficiaryPayoutObligations(userId);
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted">Payment history from verified and pending records on your account. This page cannot invent or mark payments.</p>
@@ -373,6 +446,8 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
         <Link className="font-semibold" href={localePath(locale, "/plans")}>Open plans</Link>
         {" · "}
         <Link className="font-semibold" href={localePath(locale, "/my")}>My Rustenburg</Link>
+        {" · "}
+        <Link className="font-semibold" href={localePath(locale, "/account/seller")}>Full seller / organiser statement</Link>
       </p>
       {rows.length ? (
         <ul className="space-y-2">
@@ -386,6 +461,24 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
       ) : (
         <p>No payment records on this account yet.</p>
       )}
+      <section className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+        <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
+        <p className="text-sm text-muted">
+          Owed lines are scheduled for offline bank transfer only. Nothing here triggers an automatic Paystack Transfer.
+        </p>
+        {payouts.length ? (
+          <ul className="space-y-2">
+            {payouts.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                {row.reference_type} · {payoutStatusLabel(row.status)} · gross <Money cents={row.gross_cents} /> · fee <Money cents={row.fee_cents} /> · net <Money cents={row.net_cents} />
+                <span className="block text-muted">{row.created_at.slice(0, 19).replace("T", " ")}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">No seller or organiser payout lines yet.</p>
+        )}
+      </section>
     </div>
   );
 }

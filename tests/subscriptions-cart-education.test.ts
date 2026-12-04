@@ -11,7 +11,10 @@ import { get, run } from "../src/server/db";
 import {
   anonymizeLearnerName,
   attemptChallenge,
+  codingChallengeSet,
+  gradeCodingChallenge,
   gradeTypingChallenge,
+  listCareerPaths,
   listChallenges,
   listEducationCertificates,
   recordEducationGameScore,
@@ -203,4 +206,37 @@ test("typing challenge grades accuracy and records game=typing", () => {
     wpm: perfect.wpm,
   });
   assert.equal(get<{ game: string; score: number }>("SELECT game, score FROM education_game_scores WHERE id = ?", id)?.game, "typing");
+});
+
+test("coding challenge seeds three questions and grades on the server", () => {
+  const set = codingChallengeSet();
+  assert.equal(set.length, 3);
+  assert.ok(set.every((row) => row.options.length >= 2 && row.prompt.length > 10));
+  const perfect = gradeCodingChallenge([0, 0, 0]);
+  assert.equal(perfect.correct, 3);
+  assert.equal(perfect.total, 3);
+  assert.equal(perfect.score, 30);
+  const partial = gradeCodingChallenge([0, 1, 0]);
+  assert.equal(partial.correct, 2);
+  assert.equal(partial.score, 20);
+  assert.throws(() => gradeCodingChallenge([0, 0]), /every coding question/i);
+  const id = recordEducationGameScore(buyer, "coding", perfect.score, {
+    correct: perfect.correct,
+    total: perfect.total,
+  });
+  assert.equal(get<{ game: string; score: number }>("SELECT game, score FROM education_game_scores WHERE id = ?", id)?.game, "coding");
+  assert.equal(get<{ score: number }>("SELECT score FROM education_game_scores WHERE id = ?", id)?.score, 30);
+});
+
+test("career explorer returns curated original paths without bursary inventing", () => {
+  const careers = listCareerPaths();
+  assert.ok(careers.length >= 5);
+  const slugs = careers.map((row) => row.slug);
+  assert.ok(slugs.includes("artisan"));
+  assert.ok(slugs.includes("nursing"));
+  assert.ok(slugs.includes("teaching"));
+  assert.ok(slugs.includes("mining-safety"));
+  assert.ok(slugs.includes("entrepreneurship"));
+  assert.ok(careers.every((row) => row.title && row.summary && row.nextSteps));
+  assert.ok(careers.every((row) => !/R\s*\d[\d\s,]+\s*(million|bn)?/i.test(row.summary + row.nextSteps)));
 });

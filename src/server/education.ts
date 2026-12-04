@@ -195,7 +195,7 @@ export function recordEducationGameScore(
 ): string {
   ensureReady();
   assertActive(user);
-  const allowed = new Set(["math_battle", "spelling", "memory", "geography", "typing"]);
+  const allowed = new Set(["math_battle", "spelling", "memory", "geography", "typing", "coding"]);
   if (!allowed.has(game)) throw new AppError(400, "Unknown education game");
   if (!Number.isInteger(score) || score < 0 || score > 1_000_000) throw new AppError(400, "Enter a score");
   rateLimit(`edu-game:${user.id}`, 60, 60 * 60 * 1000);
@@ -273,6 +273,84 @@ export function gradeTypingChallenge(
   const wpm = secs > 0 ? Math.max(0, Math.round((words / secs) * 60)) : 0;
   const score = Math.min(1_000_000, accuracyPct * 10 + Math.min(wpm, 200));
   return { score, accuracyPct, wpm, correct, total };
+}
+
+/** Curated original RT career cards for school-leaving paths. Not scraped and not admissions advice. */
+export type CareerPathCard = {
+  slug: string;
+  title: string;
+  summary: string;
+  nextSteps: string;
+};
+
+export function listCareerPaths(): CareerPathCard[] {
+  return [
+    {
+      slug: "artisan",
+      title: "Artisan and trade skills",
+      summary:
+        "Electricians, welders, fitters and similar trades remain in demand around mines, workshops and local contractors in the North West.",
+      nextSteps:
+        "Look for SETA-linked apprenticeships, TVET college programmes, and employer learnerships. Confirm registration requirements with the relevant trade body before paying fees.",
+    },
+    {
+      slug: "nursing",
+      title: "Nursing and care work",
+      summary:
+        "Clinics and hospitals need nurses, enrolled nurses and support care workers. Entry routes differ by qualification level.",
+      nextSteps:
+        "Check SANC-recognised training providers and public nursing college intake windows. This page does not list seats or guarantee placement.",
+    },
+    {
+      slug: "teaching",
+      title: "Teaching",
+      summary:
+        "Schools need teachers across foundation, intermediate and FET phases. Bursaries sometimes support education degrees when published by funders.",
+      nextSteps:
+        "Compare B.Ed and PGCE routes through universities or colleges. Use Jobs bursary listings on this site only when a real listing is published — nothing is invented here.",
+    },
+    {
+      slug: "mining-safety",
+      title: "Mining and workplace safety",
+      summary:
+        "Rustenburg’s mining economy needs safety officers, underground support roles and compliance-minded supervisors.",
+      nextSteps:
+        "Ask employers about learnerships and MHSA-related certificates. Always verify training providers; fake certificates put people at risk.",
+    },
+    {
+      slug: "entrepreneurship",
+      title: "Entrepreneurship and small business",
+      summary:
+        "Many school leavers start with informal trade, service work or a registered micro-enterprise rather than a degree.",
+      nextSteps:
+        "Use free business registration guidance, local incubators and the marketplace tools on Rustenburg Today once you are ready to list honestly.",
+    },
+  ];
+}
+
+/** Loads the seeded coding practice set (variables / loops). Options only — answers stay server-side. */
+export function codingChallengeSet(): Array<{ id: string; prompt: string; options: string[]; note: string }> {
+  ensureReady();
+  return all<{ id: string; prompt: string; options_json: string; note: string }>(
+    "SELECT id, prompt, options_json, note FROM practice_questions WHERE track = 'coding' ORDER BY position",
+  ).map((row) => ({
+    id: row.id,
+    prompt: row.prompt,
+    options: JSON.parse(row.options_json) as string[],
+    note: row.note,
+  }));
+}
+
+/** Server-side grading for the coding multiple-choice set. Score is 10 points per correct answer. */
+export function gradeCodingChallenge(answers: number[]): { correct: number; total: number; score: number } {
+  ensureReady();
+  const questions = all<{ correct_index: number }>(
+    "SELECT correct_index FROM practice_questions WHERE track = 'coding' ORDER BY position",
+  );
+  if (!questions.length) throw new AppError(404, "No coding practice questions are on file");
+  if (answers.length !== questions.length) throw new AppError(400, "Answer every coding question");
+  const correct = questions.filter((question, index) => answers[index] === question.correct_index).length;
+  return { correct, total: questions.length, score: correct * 10 };
 }
 
 export type TutorBookingMode = "online" | "in_person";

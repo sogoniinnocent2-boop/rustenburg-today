@@ -13,6 +13,7 @@ import { analyticsSnapshot, assertPaystackCheckoutEnabled, confirmPaystackReturn
 import { useTestDatabase } from "../src/server/init";
 import {
   applyPaymentWebhook,
+  listMyPayoutObligations,
   listOwedPayoutObligations,
   markPayoutObligationPaidOffline,
   paymentProviderStatus,
@@ -349,4 +350,34 @@ test("admin can mark payout obligation paid_offline with payments.reconcile", ()
     0,
   );
   void snap;
+});
+
+test("seller statement lists beneficiary payout obligations read-only", () => {
+  setFinanceFeeSettings(admin, { marketplaceCommissionBps: "200", ticketServiceFeeBps: "0" });
+  const product = createProduct(seller, {
+    title: "Statement desk lamp",
+    description: "Used only to assert seller statement listing of payout obligations.",
+    priceRands: "80.00",
+    condition: "new",
+  });
+  moderateProduct(admin, product.id, "publish");
+  const order = createOrder(buyer, product.id, 1, "collection");
+  const body = JSON.stringify({
+    event_id: `payout-statement-${order.id}`,
+    type: "payment.succeeded",
+    reference_type: "order",
+    reference_id: order.id,
+    amount_cents: 8000,
+    currency: "ZAR",
+  });
+  const signature = createHmac("sha256", "test-secret").update(body).digest("hex");
+  assert.equal(applyPaymentWebhook(body, signature).status, "processed");
+
+  const mine = listMyPayoutObligations(seller.id);
+  assert.ok(mine.some((row) => row.reference_id === order.id && row.status === "owed"));
+  const line = mine.find((row) => row.reference_id === order.id)!;
+  assert.equal(line.gross_cents, 8000);
+  assert.equal(line.fee_cents, 160);
+  assert.equal(line.net_cents, 7840);
+  assert.equal(listMyPayoutObligations(buyer.id).some((row) => row.reference_id === order.id), false);
 });

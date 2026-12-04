@@ -136,8 +136,9 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                 <div key={report.eventId} className="space-y-2 rounded-2xl bg-white/60 p-3">
                   <p className="font-semibold">{report.title}</p>
                   <p>
-                    Sold/paid {report.soldPaid} · Checked in {report.checkedIn} · Refund requested {report.refundRequested} · Unpaid holds {report.unpaidHolds} · Gross paid <Money cents={report.grossPaidCents} />
+                    Sold/paid {report.soldPaid} · Checked in {report.checkedIn} · Refund requested {report.refundRequested} · Unpaid holds {report.unpaidHolds} · Gross paid <Money cents={report.grossPaidCents} /> · Owed payout net <Money cents={report.owedPayoutNetCents} />
                   </p>
+                  <p className="text-xs text-muted">Owed payout net is a ledger stub for offline bank settlement — not an automatic Paystack Transfer.</p>
                   {report.ticketTypes.length ? (
                     <ul className="space-y-1">
                       {report.ticketTypes.map((row) => (
