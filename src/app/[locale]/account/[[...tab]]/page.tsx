@@ -17,7 +17,7 @@ import { manageableSections } from "@/server/departments";
 import { all } from "@/server/db";
 import { REQUEST_ONLY_ROLES } from "@/server/access";
 import { sectionBySlug } from "@/lib/sections";
-import { getMyPayoutBankProfile, listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments } from "@/server/payments";
+import { getMyPayoutBankProfile, listBeneficiaryPayoutObligations, listMyPayoutObligationsCsv, listUserPayments, payoutBalanceSummary } from "@/server/payments";
 import { listJobAlerts } from "@/server/platform";
 
 const tabs = ["overview", "profile", "messages", "notifications", "security", "privacy", "deletion", "listings", "applications", "orders", "seller", "billing", "events", "courses", "rewards", "advertisements", "alerts"];
@@ -395,8 +395,7 @@ function payoutStatusLabel(status: string): string {
 function SellerStatement({ locale, userId }: { locale: string; userId: string }) {
   const rows = listBeneficiaryPayoutObligations(userId);
   const bank = getMyPayoutBankProfile(userId);
-  const owed = rows.filter((row) => row.status === "owed");
-  const owedTotal = owed.reduce((sum, row) => sum + row.net_cents, 0);
+  const balance = payoutBalanceSummary(userId);
   return (
     <div className="space-y-4">
       <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
@@ -405,8 +404,11 @@ function SellerStatement({ locale, userId }: { locale: string; userId: string })
         Bank transfer is offline until a provider payout product (for example Paystack Transfer) exists — this page cannot auto-pay your bank account.
       </p>
       <p className="text-sm">
-        Currently owed (net): <Money cents={owedTotal} /> · {owed.length} open obligation{owed.length === 1 ? "" : "s"}
+        Currently owed (net): <Money cents={balance.owedNetCents} /> · {balance.owedCount} open obligation
+        {balance.owedCount === 1 ? "" : "s"} · paid offline historically: <Money cents={balance.paidOfflineNetCents} />
       </p>
+      <p className="text-sm text-muted">{balance.offlineEligibilityReason}</p>
+      <p className="text-sm text-muted">{balance.transferProviderReason}</p>
       <p className="text-sm">
         <Link className="font-semibold" href={localePath(locale, "/account/billing")}>
           Billing
