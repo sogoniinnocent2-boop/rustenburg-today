@@ -1,0 +1,11 @@
+{
+  "ticket": "RT-F-018",
+  "title": "Elite Learner's Licence Practice rename",
+  "date": "2026-12-04",
+  "internal_track": "k53",
+  "public_route": "/learners-licence",
+  "redirects": ["/:locale/k53", "/:locale/practice/k53"],
+  "migration": "0022_elite_learners_licence_brand",
+  "questions_preserved": ["k53-side", "k53-red", "k53-stop", "k53-urban"],
+  "push_deploy": "blocked_pending_review"
+}

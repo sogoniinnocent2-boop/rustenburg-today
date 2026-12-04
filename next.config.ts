@@ -28,6 +28,12 @@ const nextConfig: NextConfig = {
     }
     return config;
   },
+  async redirects() {
+    return [
+      { source: "/:locale/k53", destination: "/:locale/learners-licence", permanent: true },
+      { source: "/:locale/practice/k53", destination: "/:locale/learners-licence", permanent: true },
+    ];
+  },
   async headers() {
     return [
       {

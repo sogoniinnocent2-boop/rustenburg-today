@@ -1294,7 +1294,7 @@ export async function practiceAction(form: FormData): Promise<void> {
   const user = await currentUser();
   const requested = text(form, "track");
   const track: PracticeTrack = (PRACTICE_TRACKS as readonly string[]).includes(requested) ? requested as PracticeTrack : "k53";
-  const next = track === "language" ? "/languages" : track === "k53" ? "/k53" : `/practice/${track}`;
+  const next = track === "language" ? "/languages" : track === "k53" ? "/learners-licence" : `/practice/${track}`;
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
     const answers = practiceSet(track).map((question) => {

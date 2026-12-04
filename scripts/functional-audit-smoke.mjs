@@ -12,8 +12,9 @@ const sections = [
 ];
 
 const special = [
-  "/en","/en/search","/en/plans","/en/features","/en/about","/en/media","/en/live","/en/watch","/en/edition","/en/saved","/en/story","/en/network","/en/study","/en/k53","/en/languages","/en/tools","/en/play","/en/tutors","/en/planner","/en/appointments","/en/invoices","/en/books","/en/desks","/en/tickets","/en/loyalty","/en/safetrack","/en/safetrack/desk","/en/history/rustenburg","/en/practice/k53","/en/legal/privacy","/en/legal/terms","/en/auth/sign-in","/en/auth/sign-up","/en/auth/forgot","/en/department","/en/admin","/en/account","/en/desk","/robots.txt","/sitemap.xml","/api/v1/health",
+  "/en","/en/search","/en/plans","/en/features","/en/about","/en/media","/en/live","/en/watch","/en/edition","/en/saved","/en/story","/en/network","/en/study","/en/learners-licence","/en/languages","/en/tools","/en/play","/en/tutors","/en/planner","/en/appointments","/en/invoices","/en/books","/en/desks","/en/tickets","/en/loyalty","/en/safetrack","/en/safetrack/desk","/en/history/rustenburg","/en/legal/privacy","/en/legal/terms","/en/auth/sign-in","/en/auth/sign-up","/en/auth/forgot","/en/department","/en/admin","/en/account","/en/desk","/robots.txt","/sitemap.xml","/api/v1/health",
 ];
+
 
 const newsNew = sections.map((s) => `/en/${s}/new`);
 const paths = [

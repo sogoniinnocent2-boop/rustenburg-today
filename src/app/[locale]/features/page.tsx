@@ -25,7 +25,7 @@ const ideas: Array<[string, string, string, string]> = [
   ["/tutors", "Tutors and driving schools", "Published profiles only.", "learn"],
   ["/practice/trivia", "South Africa quiz", "Four general-knowledge questions. Not a prize.", "tools"],
   ["/network", "Request a quote", "Customers ask for free. A request is not an exclusive lead.", "business"],
-  ["/k53", "K53 practice", "Free road-rule notes. Not an official paper.", "tools"],
+  ["/learners-licence", "Elite Learner's Licence Practice", "Prepare for your South African learner's licence test with practice questions and learning materials. Not an official paper.", "tools"],
   ["/languages", "Language practice", "A few common greetings. Not a full course.", "learn"],
   ["/study", "Study timer", "Records a session when the timer reaches zero.", "learn"],
   ["/play", "Play", "A free memory match.", "events"],

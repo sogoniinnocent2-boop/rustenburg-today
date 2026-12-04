@@ -433,3 +433,92 @@ No Critical security exploit confirmed in this wave. Largest reliability risks: 
 | 7 Payments | **Blocked until workflows ready + approval** |
 
 **Expectation check:** The platform is **operational as a gated city shell with working navigation and desks**, but it is **not yet ‚Äúevery intended feature working with rich accurate information.‚Äù** Most failures are **empty content**, **missing staging**, and **intentionally disabled payments/OAuth** ‚Äî plus a concrete **contact 404**. Hiding those would be dishonest; they are listed for repair waves after you approve.
+
+
+---
+
+## 17. Founder investigation ó remove K53 naming (4 Dec 2026)
+
+**Status:** INVESTIGATION ONLY ó no product code or data mutated.  
+**Target public brand:** **Elite Learner's Licence Practice**  
+**Target description:** Prepare for your South African learner's licence test with practice questions and learning materials.  
+**Evidence:** `evidence/functional-audit/k53-rename-inventory.json` (+ local/prod DB probes)
+
+### 17.1 What exists today
+
+| Surface | Finding |
+| --- | --- |
+| Public page | `/[locale]/k53` live (prod 200) ó heading **K53 practice** |
+| Alternate URL | `/[locale]/practice/k53` live (prod 200) ó same track |
+| Features directory | Card **K53 practice** ? `/k53` |
+| Plans / tutors / productivity | Copy mentions **K53 practice** / **K53 notes** |
+| Admin / desk UI | **No K53 strings found** |
+| Sitemap | **`/k53` not listed** in `src/app/sitemap.ts` / live sitemap |
+| Page `<title>` metadata | Generic site title only ó no dedicated K53 SEO title |
+| Images / logos | **None** under `public/` |
+| External K53 integrations | **None found** |
+| i18n dictionary | **No** dedicated K53 keys |
+
+### 17.2 Code / data identifiers (breakage-relevant)
+
+| Kind | Location | Value |
+| --- | --- | --- |
+| Route folder | `src/app/[locale]/k53/page.tsx` | URL slug `k53` |
+| Track enum | `src/server/commercial.ts` `PRACTICE_TRACKS` | `"k53"` |
+| Server action | `src/server/actions.ts` `practiceAction` | default track + redirect `/k53` |
+| DB column | `practice_questions.track` / `practice_attempts.track` | TEXT `"k53"` |
+| Question PKs | seed in `src/server/db.ts` | `k53-side`, `k53-red`, `k53-stop`, `k53-urban` |
+| Free plan summary | `commercial_plans` row `free` | contains ìK53 practiceî (seeded; live in prod) |
+| Tests | `tests/commercial.test.ts` | `markPractice(..., "k53", ...)` |
+| Smoke / static export | `scripts/functional-audit-smoke.mjs`, `scripts/export-firebase-static.mjs` | `/k53`, `/practice/k53` |
+
+### 17.3 Database reality (read-only)
+
+| Env | `practice_questions` track=`k53` | `practice_attempts` track=`k53` | Free plan K53 copy |
+| --- | --- | --- | --- |
+| Local `data/rustenburg.db` | **4** | **0** | **yes** |
+| Production `/data/rustenburg.db` | **4** | **0** | **yes** |
+
+**Implication:** Renaming public brand will not wipe progress today (attempts empty), but question rows and future attempts must still be preserved. Changing seed SQL alone will **not** rewrite the already-stored free-plan summary ó a one-time `UPDATE` is required in the repair wave.
+
+### 17.4 Breakage / migration risks
+
+1. **Bookmarks & internal links** ó `/en/k53` and `/en/practice/k53` are linked from Features and productivity; removing without redirects breaks them.  
+2. **Saved progress** ó stored as `practice_attempts.track`; currently empty, but keep track value or migrate with `UPDATE` (never delete).  
+3. **Search indexing** ó not in sitemap now; still exposed via Features and any external shares.  
+4. **DB plan copy** ó stale ìK53 practiceî text survives seed-only edits.  
+5. **No admin CMS surface** for this track ó rename is code + DB UPDATE, not an editor toggle.
+
+### 17.5 Recommended safe migration (repair wave ó not started)
+
+1. Add public route under Rustenburg Today branding: **Elite Learner's Licence Practice** with the approved description and existing disclaimer (not an official exam paper).  
+2. Prefer new slug such as `/learners-licence` (or `/elite-learners-licence`).  
+3. Add **permanent redirects** `/{locale}/k53` ? new path and `/{locale}/practice/k53` ? new path.  
+4. **Do not delete** the four questions. Prefer either:  
+   - **A (safest):** keep internal track key `"k53"` while public labels/URLs change; or  
+   - **B:** `UPDATE practice_questions SET track='learners_licence' WHERE track='k53'` (+ attempts if any) and accept both keys in `practiceAction` during transition.  
+5. Leave question IDs (`k53-*`) stable unless a later cleanup is approved ó IDs are not user-facing.  
+6. `UPDATE commercial_plans` free summary to remove K53 wording.  
+7. Update Features, Plans, Tutors, productivity links, smoke scripts, and `commercial.test.ts`.  
+8. Refresh docs/audit mentions.  
+9. **Do not** import competitor logos, book covers, or proprietary exam banks ó keep original RT practice notes.
+
+### 17.6 Repair-wave ticket
+
+| ID | Item | Priority |
+| --- | --- | --- |
+| RT-F-018 | Replace public K53 branding with Elite Learner's Licence Practice + redirects + copy/DB updates; preserve questions/progress | P1 (brand / founder) |
+
+**Gate:** Awaiting explicit approval before any code or production DB change.
+
+### 17.7 Repair wave status (local ó awaiting review before push/deploy)
+
+**RT-F-018 implemented locally (4 Dec 2026):**
+- Public route `/[locale]/learners-licence` with Elite Learner's Licence Practice branding + approved description + non-official disclaimer
+- Permanent redirects in `next.config.ts`: `/:locale/k53` and `/:locale/practice/k53` ? `/:locale/learners-licence`
+- Internal track key remains `k53`; four questions preserved; attempts untouched
+- Migration `0022_elite_learners_licence_brand` updates free-plan summary copy
+- Features / Plans / Tutors / productivity copy updated; smoke + export scripts updated
+- Tests: `tests/learners-licence-brand.test.ts`
+
+**Gate:** Commit for review first. Push + Railway deploy only after founder review of test evidence.

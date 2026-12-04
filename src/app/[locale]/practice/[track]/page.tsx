@@ -1,10 +1,10 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { HiddenLocale, Notice, button } from "@/components/chrome";
 import { practiceAction } from "@/server/actions";
 import { PRACTICE_TRACKS, practiceSet, type PracticeTrack } from "@/server/commercial";
 
 const titles: Record<PracticeTrack, string> = {
-  k53: "K53 practice",
+  k53: "Elite Learner's Licence Practice",
   language: "Language practice",
   trivia: "South Africa quiz",
   sequence: "Number sequences",
@@ -13,6 +13,7 @@ const titles: Record<PracticeTrack, string> = {
 
 export default async function PracticeTrackPage({ params, searchParams }: { params: Promise<{ locale: string; track: string }>; searchParams: Promise<{ error?: string; notice?: string }> }) {
   const { locale, track } = await params;
+  if (track === "k53") redirect(`/${locale}/learners-licence`);
   if (!(PRACTICE_TRACKS as readonly string[]).includes(track)) notFound();
   const name = track as PracticeTrack;
   const query = await searchParams;

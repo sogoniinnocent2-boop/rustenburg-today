@@ -1,0 +1,97 @@
+{
+  "investigation": "FOUNDER REQUIREMENT — REMOVE K53 NAMING",
+  "target_public_name": "Elite Learner's Licence Practice",
+  "target_description": "Prepare for your South African learner's licence test with practice questions and learning materials.",
+  "date": "2026-12-04",
+  "code_mutations": "none (investigation only)",
+  "production_url_checks": {
+    "/en/k53": { "status": 200, "public_heading": "K53 practice" },
+    "/en/practice/k53": { "status": 200, "public_heading": "K53 practice" },
+    "/en/features": { "status": 200, "card": "K53 practice → /en/k53" },
+    "/en/plans": { "status": 200, "copy_contains": "K53 practice" },
+    "/en/tutors": { "status": 200, "copy_contains": "K53 practice" },
+    "/en/tools": { "status": 200, "k53_string": false },
+    "/sitemap.xml": { "status": 200, "includes_k53": false },
+    "page_titles": "Generic site title only (Rustenburg Today); no dedicated K53 metadata title"
+  },
+  "database_readonly": {
+    "local": {
+      "practice_questions_by_track": { "k53": 4, "language": 3, "trivia": 4, "sequence": 2, "spelling": 2 },
+      "practice_attempts_by_track": {},
+      "question_ids": ["k53-side", "k53-red", "k53-stop", "k53-urban"],
+      "commercial_plans_free_summary_contains_K53": true
+    },
+    "production_/data/rustenburg.db": {
+      "practice_questions_by_track": { "k53": 4, "language": 3, "trivia": 4, "sequence": 2, "spelling": 2 },
+      "practice_attempts_by_track": {},
+      "question_ids": ["k53-side", "k53-red", "k53-stop", "k53-urban"],
+      "commercial_plans_free_summary_contains_K53": true
+    }
+  },
+  "occurrences": {
+    "public_ui_copy": [
+      "src/app/[locale]/k53/page.tsx — route /[locale]/k53, h1 'K53 practice', hidden track=k53, component K53Page",
+      "src/app/[locale]/practice/[track]/page.tsx — titles.k53 = 'K53 practice'; URL /[locale]/practice/k53",
+      "src/app/[locale]/features/page.tsx — card ['/k53','K53 practice',...]",
+      "src/app/[locale]/plans/page.tsx — free-tier blurb mentions 'K53 practice'",
+      "src/app/[locale]/tutors/page.tsx — 'K53 practice stay free'",
+      "src/app/[locale]/[section]/page.tsx — productivity section link text 'K53 notes' → /k53"
+    ],
+    "code_identifiers_urls": [
+      "src/server/commercial.ts — PRACTICE_TRACKS includes 'k53'; PracticeTrack type",
+      "src/server/actions.ts — practiceAction default track 'k53'; redirect '/k53'",
+      "Folder route src/app/[locale]/k53/",
+      "scripts/functional-audit-smoke.mjs — /en/k53 and /en/practice/k53",
+      "scripts/export-firebase-static.mjs — '/k53'"
+    ],
+    "database_seed_schema": [
+      "src/server/db.ts applyCommercial — commercial_plans free summary 'K53 practice'",
+      "src/server/db.ts — seed rows track='k53', ids k53-side|k53-red|k53-stop|k53-urban",
+      "Tables practice_questions.track, practice_attempts.track (TEXT; no FK enum)"
+    ],
+    "tests": [
+      "tests/commercial.test.ts — markPractice(..., 'k53', ...)"
+    ],
+    "docs_audits": [
+      "RUSTENBURG_TODAY_COMPLETE_FUNCTIONAL_AUDIT.md",
+      "PLATFORM_TECHNICAL_AUDIT_REPORT.md",
+      "PHASE_ZERO_AUDIT.md",
+      "RUSTENBURG_TODAY_FINAL_COMPLETION_AND_PRODUCTION_READINESS_REPORT.md",
+      "evidence build/smoke artifacts mentioning /[locale]/k53"
+    ],
+    "admin_dashboard": "No K53 string under src/app/[locale]/admin or desk routes",
+    "i18n": "No dedicated K53 keys in src/lib/i18n.ts",
+    "images_assets": "No public/ files named k53/learner/licence",
+    "external_integrations": "None found (no third-party K53/API/book/logo hooks)",
+    "sitemap": "src/app/sitemap.ts does not list /k53 (so SEO index risk for /k53 is mainly from external links/features cards, not sitemap)"
+  },
+  "breakage_risk": {
+    "bookmarks_links": "HIGH if /k53 and /practice/k53 removed without redirects",
+    "user_progress": "LOW right now — practice_attempts empty in local + prod; still protect via keep-or-migrate track values",
+    "question_rows": "Must NOT delete — 4 original practice questions exist",
+    "plan_copy_in_db": "Seeded free plan summary already stored; changing seed alone will NOT update existing DB rows — needs UPDATE migration",
+    "search_indexing": "MODERATE — /k53 not in sitemap today; features/internal links still expose it",
+    "admin": "NONE observed",
+    "payments_oauth": "NONE"
+  },
+  "recommended_migration": {
+    "phase": "approved repair wave only",
+    "strategy": "public-brand + URL cutover with permanent redirects; preserve all questions and attempts",
+    "preferred": [
+      "New public route e.g. /[locale]/learners-licence (or /elite-learners-licence) titled Elite Learner's Licence Practice",
+      "Description: Prepare for your South African learner's licence test with practice questions and learning materials.",
+      "301/308 redirects: /[locale]/k53 → new path; /[locale]/practice/k53 → new path (middleware or next.config redirects)",
+      "Keep internal PracticeTrack key as 'k53' initially OR migrate to 'learners_licence' with SQL UPDATE on practice_questions.track (+ attempts if any) while retaining alias acceptance in practiceAction",
+      "Do not delete question rows; optionally rename ids later (low value) — prefer leave ids k53-* stable",
+      "UPDATE commercial_plans SET summary=... WHERE code='free' to remove K53 wording",
+      "Update UI copy on features/plans/tutors/productivity; update smoke scripts + commercial.test.ts",
+      "Docs/audit string updates",
+      "Keep disclaimer: not an official exam paper; no third-party logos/book covers/proprietary materials"
+    ],
+    "avoid": [
+      "Deleting practice_questions or practice_attempts",
+      "Silent URL removal without redirects",
+      "Copying competitor K53 branding or proprietary exam banks"
+    ]
+  }
+}

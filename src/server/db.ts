@@ -105,6 +105,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyMainEditorial(db);
   applyArticleLocation(db);
   applyNewsDisplay(db);
+  applyEliteLearnersLicenceBrand(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -129,6 +130,22 @@ function applyNewsDisplay(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_articles_priority ON articles(editorial_priority, status, published_at);
   `);
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0021_news_display", new Date().toISOString());
+}
+
+/** RT-F-018: public brand Elite Learner's Licence Practice — keep track key k53 and all question/attempt rows. */
+function applyEliteLearnersLicenceBrand(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0022_elite_learners_licence_brand")) return;
+  db.prepare(
+    "UPDATE commercial_plans SET summary = ? WHERE code = 'free' AND (summary LIKE '%K53%' OR summary LIKE '%k53%')",
+  ).run(
+    "A public business profile, news, jobs, notices, core lessons, Elite Learner's Licence Practice, games and competition entry stay free.",
+  );
+  // Questions stay on track 'k53'; attempts are untouched. No deletes.
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0022_elite_learners_licence_brand",
+    new Date().toISOString(),
+  );
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {
@@ -865,7 +882,7 @@ function applyCommercial(db: DatabaseSync): void {
     );
   `);
   const plans: Array<[string, string, number, number, string]> = [
-    ["free", "Free", 0, 0, "A public business profile, news, jobs, notices, core lessons, K53 practice, games and competition entry stay free."],
+    ["free", "Free", 0, 0, "A public business profile, news, jobs, notices, core lessons, Elite Learner's Licence Practice, games and competition entry stay free."],
     ["starter", "Starter", 1, 4900, "Respond to open quote requests. Each request stays visible to every business on an active Starter plan or above."],
     ["growth", "Growth", 2, 9900, "Starter tools, plus mark your own deal as featured. It is ordered first only after the deal is published."],
     ["professional", "Professional", 3, 19900, "The same working tools as Growth. No further tool is switched on at this test price."],

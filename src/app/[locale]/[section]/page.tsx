@@ -328,7 +328,7 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
       <div className="max-w-2xl space-y-3 text-sm">
         <p>{aiStatus().reason} Nothing on this page sends your text to an outside model.</p>
         <p><Link className="font-semibold" href={localePath(locale, "/tools")}>Document tools</Link> count words and download a file on this server.</p>
-        <p><Link className="font-semibold" href={localePath(locale, "/study")}>Study timer</Link>, <Link className="font-semibold" href={localePath(locale, "/languages")}>language practice</Link> and <Link className="font-semibold" href={localePath(locale, "/k53")}>K53 notes</Link> stay free.</p>
+        <p><Link className="font-semibold" href={localePath(locale, "/study")}>Study timer</Link>, <Link className="font-semibold" href={localePath(locale, "/languages")}>language practice</Link> and <Link className="font-semibold" href={localePath(locale, "/learners-licence")}>Elite Learner&apos;s Licence Practice</Link> stay free.</p>
       </div>
     );
   }

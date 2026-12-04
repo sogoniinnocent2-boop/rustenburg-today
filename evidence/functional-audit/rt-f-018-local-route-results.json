@@ -1,0 +1,134 @@
+[
+  {
+    "path": "/en/learners-licence",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  },
+  {
+    "path": "/en/learners-licence",
+    "ua": "mobile",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  },
+  {
+    "path": "/af/learners-licence",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  },
+  {
+    "path": "/tn/learners-licence",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  },
+  {
+    "path": "/en/k53",
+    "ua": "desktop",
+    "status": 308,
+    "location": "/en/learners-licence",
+    "brand": false,
+    "desc": false,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/practice/k53",
+    "ua": "desktop",
+    "status": 308,
+    "location": "/en/learners-licence",
+    "brand": false,
+    "desc": false,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/features",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/plans",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": false,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/tutors",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": false,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/productivity",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": false,
+    "disclaimer": false,
+    "qIds": 0,
+    "publicK53": false
+  },
+  {
+    "path": "/en/k53",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  },
+  {
+    "path": "/en/practice/k53",
+    "ua": "desktop",
+    "status": 200,
+    "location": "",
+    "brand": true,
+    "desc": true,
+    "disclaimer": true,
+    "qIds": 28,
+    "publicK53": false
+  }
+]

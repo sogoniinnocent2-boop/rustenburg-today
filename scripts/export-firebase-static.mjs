@@ -12,7 +12,7 @@ const sections = [
 ];
 const pages = [
   "", "/about", "/features", "/desks", "/story", "/history/rustenburg", "/play", "/tutors", "/planner",
-  "/appointments", "/invoices", "/tools", "/languages", "/k53", "/study", "/network", "/tickets",
+  "/appointments", "/invoices", "/tools", "/languages", "/learners-licence", "/study", "/network", "/tickets",
   "/watch", "/edition", "/saved", "/safetrack", "/safetrack/desk", "/media", "/books", "/plans",
   "/search", "/live", "/loyalty", "/account", "/auth/sign-in", "/auth/sign-up", "/legal/terms",
   "/legal/privacy", "/legal/guidelines",

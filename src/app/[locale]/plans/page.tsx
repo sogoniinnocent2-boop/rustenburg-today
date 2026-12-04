@@ -21,7 +21,7 @@ export default async function PlansPage({ params, searchParams }: { params: Prom
     <div className="space-y-6">
       <div>
         <h1 className="font-serif text-4xl">Business plans</h1>
-        <p className="mt-2 max-w-2xl text-sm">News, jobs, notices, core lessons, K53 practice, games, competition entry, public posts and follows stay free. The same rows cover the creator packages: Free, Starter at R49, Growth at R99, Professional at R199, Business Plus at R399, and Enterprise with checkout closed. Payment mode: {setting("payment_mode", "disabled")}. {setting("payment_mode", "disabled") === "disabled" ? "Payments are not connected, so a priced plan opens as a preview. A preview is not a payment and it is not revenue." : "A priced plan stays unpaid until a signed payment confirmation."} Paid memberships, tips and subscriber-only posts stay closed until that provider is connected.</p>
+        <p className="mt-2 max-w-2xl text-sm">News, jobs, notices, core lessons, Elite Learner&apos;s Licence Practice, games, competition entry, public posts and follows stay free. The same rows cover the creator packages: Free, Starter at R49, Growth at R99, Professional at R199, Business Plus at R399, and Enterprise with checkout closed. Payment mode: {setting("payment_mode", "disabled")}. {setting("payment_mode", "disabled") === "disabled" ? "Payments are not connected, so a priced plan opens as a preview. A preview is not a payment and it is not revenue." : "A priced plan stays unpaid until a signed payment confirmation."} Paid memberships, tips and subscriber-only posts stay closed until that provider is connected.</p>
       </div>
       <Notice error={query.error} notice={query.notice} />
       <div className="grid gap-4 md:grid-cols-2">
