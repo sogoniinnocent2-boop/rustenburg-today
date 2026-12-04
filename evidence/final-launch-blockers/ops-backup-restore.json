@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-12-04T17:17:03.927Z",
+  "tip": "705d781",
+  "ok": true,
+  "backupIntegrity": "ok",
+  "restoreIntegrity": "ok",
+  "users": 1,
+  "articles": 0,
+  "bytes": 2740224,
+  "uploads": 0,
+  "touchedLiveDataDir": false,
+  "restoredBasename": "restore-1796404623914.db",
+  "offsiteBasename": "rustenburg-1796404623867.db",
+  "method": "Scratch DATA_DIR + BACKUP_OFFSITE_DIR outside DATA_DIR + restoreBackupIsolated",
+  "note": "Production DATA_DIR was not used. Same-volume flag used only for disposable temp paths on the ops workstation."
+}

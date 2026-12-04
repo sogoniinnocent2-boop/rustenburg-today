@@ -6,6 +6,10 @@
 
 This guide covers the four launch blockers only. Code paths already exist; your job is credentials, console setup, and real editorial work.
 
+**Printable checkbox sheet (no secrets):** `evidence/final-launch-blockers/OWNER_SECURE_CHECKLIST.md`  
+**Staff publishing steps:** `docs/EDITORIAL_LAUNCH_CHECKLIST.md`  
+**Tip:** `705d781` — do not deploy to production until you approve.
+
 ---
 
 ## Section A — Paystack
@@ -198,9 +202,9 @@ See `docs/EDITORIAL_LAUNCH_PROPOSALS.md` for suggested headlines, sources to con
 
 | Area | Status |
 | --- | --- |
-| Paystack | `PAYMENT_PROVIDER=none` — disabled until you set keys |
-| OAuth | Google/Apple/Facebook vars unset — buttons hidden |
-| Backups | Code + restore-test ready; `BACKUP_S3_*` / durable offsite not set on Railway |
-| Editorial | Workflows live; public catalogues wait on real approved content |
+| Paystack | Production `PAYMENT_PROVIDER=none`. Staging named paystack + public key + sandbox mode, but **secret + webhook secret still unset** |
+| OAuth | Google/Apple/Facebook vars unset on production — buttons hidden |
+| Backups | Ops isolated backup+restore proven (`evidence/final-launch-blockers/ops-backup-restore.json`). Production Railway has no `BACKUP_*`; S3 unset |
+| Editorial | Workflows live; proposals only in `docs/EDITORIAL_LAUNCH_PROPOSALS.md` — no invented news |
 
-Parent agent deploys through the existing Railway process when you authorise a release that includes these code completions.
+Parent agent deploys tip `705d781` through Railway **only when you explicitly authorise**.

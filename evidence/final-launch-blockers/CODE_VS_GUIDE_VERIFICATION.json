@@ -1,0 +1,63 @@
+{
+  "checkedAt": "2026-12-04T17:20:00.000Z",
+  "tip": "705d781",
+  "deployedToProduction": false,
+  "variableNamesMatchCode": {
+    "PAYMENT_PROVIDER": true,
+    "PAYSTACK_SECRET_KEY": true,
+    "PAYSTACK_PUBLIC_KEY": true,
+    "NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY": "optional alias accepted by code",
+    "PAYSTACK_WEBHOOK_SECRET": true,
+    "PAYMENT_MODE": true,
+    "PAYSTACK_TRANSFERS_ENABLED": true,
+    "NEXT_PUBLIC_SITE_URL": true,
+    "SESSION_SECRET": true,
+    "GOOGLE_CLIENT_ID": true,
+    "GOOGLE_CLIENT_SECRET": true,
+    "GOOGLE_CALLBACK_URL": "optional override",
+    "APPLE_CLIENT_ID": true,
+    "APPLE_TEAM_ID": true,
+    "APPLE_KEY_ID": true,
+    "APPLE_PRIVATE_KEY": true,
+    "APPLE_CALLBACK_URL": "optional override",
+    "FACEBOOK_APP_ID": true,
+    "FACEBOOK_APP_SECRET": true,
+    "FACEBOOK_CALLBACK_URL": "optional override",
+    "BACKUP_OFFSITE_DIR": true,
+    "BACKUP_ALLOW_SAME_VOLUME": true,
+    "BACKUP_S3_ENDPOINT": true,
+    "BACKUP_S3_REGION": true,
+    "BACKUP_S3_BUCKET": true,
+    "BACKUP_S3_ACCESS_KEY": true,
+    "BACKUP_S3_SECRET_KEY": true,
+    "BACKUP_S3_PREFIX": true
+  },
+  "urlsMatchCode": {
+    "paystackWebhook": "https://www.rustenburgtoday.co.za/api/v1/payments/webhook",
+    "paystackWebhookAlias": "https://www.rustenburgtoday.co.za/api/v1/payments/webhook/paystack",
+    "paystackCallback": "https://www.rustenburgtoday.co.za/api/v1/payments/callback",
+    "googleCallback": "https://www.rustenburgtoday.co.za/api/auth/google/callback",
+    "appleCallback": "https://www.rustenburgtoday.co.za/api/auth/apple/callback",
+    "facebookCallback": "https://www.rustenburgtoday.co.za/api/auth/facebook/callback"
+  },
+  "productionSafeProbe": {
+    "provider": "none",
+    "enabled": false,
+    "secretKeyConfigured": false,
+    "webhookSigningSecretConfigured": false
+  },
+  "stagingProbe": {
+    "provider": "paystack",
+    "enabled": false,
+    "reason": "PAYSTACK_SECRET_KEY not set",
+    "publicKeyConfigured": true,
+    "secretKeyConfigured": false,
+    "webhookSigningSecretConfigured": false,
+    "mode": "sandbox",
+    "transfersEnabled": false,
+    "backupOffsiteDirConfigured": true,
+    "backupAllowSameVolume": true
+  },
+  "tests": { "npmTest": "192/192 pass" },
+  "opsBackupRestore": { "ok": true, "touchedLiveDataDir": false, "evidence": "ops-backup-restore.json" }
+}
