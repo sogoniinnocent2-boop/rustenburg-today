@@ -5,6 +5,8 @@ export function facebookConfigured(): boolean {
 }
 
 export function facebookRedirectUri(): string {
+  const override = process.env.FACEBOOK_CALLBACK_URL?.trim();
+  if (override && /^https?:\/\//i.test(override)) return override.replace(/\/$/, "");
   const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
   return `${base.replace(/\/$/, "")}/api/auth/facebook/callback`;
 }

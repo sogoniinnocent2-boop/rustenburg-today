@@ -8,6 +8,7 @@ import { notFound, redirect } from "next/navigation";
 import { currentUser } from "@/server/session";
 import { PaymentGateNotice, PaystackPayForm } from "@/components/paystack-pay";
 import { deleteAction, deskAction, exportAction, jobAlertAction, linkOAuthAction, messageAction, newsSubscribeAction, orderAction, passwordAction, profileAction, roleAction, signOutAction, cvAction, organisationAction, simpleAction, topicAction, unlinkOAuthAction, viewingRespondAction } from "@/server/actions";
+import { appleConfigured } from "@/server/apple";
 import { facebookConfigured } from "@/server/facebook";
 import { googleConfigured } from "@/server/google";
 import { listOAuthProviders } from "@/server/oauth";
@@ -945,7 +946,7 @@ function SecurityTab({
             ))}
           </ul>
         ) : (
-          <p className="text-sm">No Google or Facebook sign-in is linked yet.</p>
+          <p className="text-sm">No Google, Apple, or Facebook sign-in is linked yet.</p>
         )}
         {user.hasPassword ? (
           <div className="space-y-3">
@@ -960,6 +961,16 @@ function SecurityTab({
                 <button className={button}>Link Google</button>
               </form>
             ) : null}
+            {appleConfigured() && !linked.includes("apple") ? (
+              <form action={linkOAuthAction} className="space-y-2 rounded-2xl bg-white/70 p-3 dark:bg-white/5">
+                <HiddenLocale locale={locale} />
+                <input type="hidden" name="provider" value="apple" />
+                <Field label={t(locale, "password")}>
+                  <input type="password" name="password" required className={control} />
+                </Field>
+                <button className={button}>Link Apple</button>
+              </form>
+            ) : null}
             {facebookConfigured() && !linked.includes("facebook") ? (
               <form action={linkOAuthAction} className="space-y-2 rounded-2xl bg-white/70 p-3 dark:bg-white/5">
                 <HiddenLocale locale={locale} />
@@ -970,8 +981,8 @@ function SecurityTab({
                 <button className={button}>Link Facebook</button>
               </form>
             ) : null}
-            {!googleConfigured() && !facebookConfigured() ? (
-              <p className="text-sm text-muted">Google and Facebook linking stay unavailable until provider credentials are configured on the server.</p>
+            {!googleConfigured() && !appleConfigured() && !facebookConfigured() ? (
+              <p className="text-sm text-muted">Google, Apple, and Facebook linking stay unavailable until provider credentials are configured on the server.</p>
             ) : null}
           </div>
         ) : (

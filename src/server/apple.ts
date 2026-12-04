@@ -6,6 +6,8 @@ export function appleConfigured(): boolean {
 }
 
 export function appleRedirectUri(): string {
+  const override = process.env.APPLE_CALLBACK_URL?.trim();
+  if (override && /^https?:\/\//i.test(override)) return override.replace(/\/$/, "");
   const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
   return `${base.replace(/\/$/, "")}/api/auth/apple/callback`;
 }
@@ -44,7 +46,11 @@ export function signEs256Jwt(header: Record<string, unknown>, payload: Record<st
 
 type AppleJwk = { kid?: string; kty?: string; crv?: string; x?: string; y?: string };
 
-export function readAppleIdentity(token: string, keys: AppleJwk[], audience: string): { sub: string; email: string; emailVerified: boolean } {
+export function readAppleIdentity(
+  token: string,
+  keys: AppleJwk[],
+  audience: string,
+): { sub: string; email: string | null; emailVerified: boolean } {
   const parts = token.split(".");
   if (parts.length !== 3) throw new AppError(400, "Apple did not return a valid identity");
   const [encodedHeader, encodedPayload, encodedSignature] = parts;
@@ -57,15 +63,26 @@ export function readAppleIdentity(token: string, keys: AppleJwk[], audience: str
   verifier.end();
   const valid = verifier.verify({ key: createPublicKey({ key: jwk as JsonWebKey, format: "jwk" }), dsaEncoding: "ieee-p1363" }, Buffer.from(encodedSignature, "base64url"));
   if (!valid) throw new AppError(400, "Apple did not return a valid identity");
-  const claims = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as { iss?: string; aud?: string | string[]; exp?: number; sub?: string; email?: string; email_verified?: boolean | string };
+  const claims = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as {
+    iss?: string;
+    aud?: string | string[];
+    exp?: number;
+    sub?: string;
+    email?: string;
+    email_verified?: boolean | string;
+  };
   const audienceOk = Array.isArray(claims.aud) ? claims.aud.includes(audience) : claims.aud === audience;
-  if (claims.iss !== "https://appleid.apple.com" || !audienceOk || !claims.exp || claims.exp * 1000 < Date.now()) throw new AppError(400, "Apple did not return a valid identity");
-  if (!claims.sub || !claims.email) throw new AppError(400, "Apple did not return an email");
+  if (claims.iss !== "https://appleid.apple.com" || !audienceOk || !claims.exp || claims.exp * 1000 < Date.now()) {
+    throw new AppError(400, "Apple did not return a valid identity");
+  }
+  if (!claims.sub) throw new AppError(400, "Apple did not return a subject");
+  // Apple often omits email on returning sign-ins; existing oauth_identities rows match on sub.
+  const email = claims.email ? claims.email.toLowerCase() : null;
   const verified = claims.email_verified === true || claims.email_verified === "true";
-  return { sub: claims.sub, email: claims.email.toLowerCase(), emailVerified: verified };
+  return { sub: claims.sub, email, emailVerified: Boolean(email) && verified };
 }
 
-export async function exchangeAppleCode(code: string): Promise<{ sub: string; email: string; emailVerified: boolean }> {
+export async function exchangeAppleCode(code: string): Promise<{ sub: string; email: string | null; emailVerified: boolean }> {
   if (!appleConfigured()) throw new AppError(503, "Apple sign-in is not configured");
   const body = new URLSearchParams({
     client_id: process.env.APPLE_CLIENT_ID || "",

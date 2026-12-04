@@ -1,0 +1,10 @@
+{
+    "emailPasswordPresent":  true,
+    "base":  "https://www.rustenburgtoday.co.za",
+    "googleStartLink":  false,
+    "checkedAt":  "2026-12-04T16:54:39.6995061Z",
+    "facebookStartLink":  false,
+    "note":  "Production sign-in with OAuth credentials unset — start links must be absent.",
+    "bytes":  64604,
+    "appleStartLink":  false
+}

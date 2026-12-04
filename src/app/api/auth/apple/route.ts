@@ -15,6 +15,13 @@ export async function GET(request: NextRequest) {
   }
   const state = randomToken(18);
   const response = NextResponse.redirect(appleStartUrl(safe, state));
-  response.cookies.set("rt_apple_state", state, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 600 });
+  // Apple uses response_mode=form_post (cross-site POST). SameSite=Lax would drop the state cookie.
+  response.cookies.set("rt_apple_state", state, {
+    httpOnly: true,
+    sameSite: "none",
+    secure: true,
+    path: "/",
+    maxAge: 600,
+  });
   return response;
 }

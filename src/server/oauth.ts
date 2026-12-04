@@ -130,7 +130,9 @@ export function beginOAuthLink(user: SessionUser, password: string, provider: OA
   ensureReady();
   assertActive(user);
   rateLimit(`oauth-link:${user.id}`, 10, 60 * 60 * 1000);
-  if (provider !== "google" && provider !== "facebook") throw new AppError(400, "That provider cannot be linked here");
+  if (provider !== "google" && provider !== "facebook" && provider !== "apple") {
+    throw new AppError(400, "That provider cannot be linked here");
+  }
   const row = get<{ password_hash: string | null }>("SELECT password_hash FROM users WHERE id = ?", user.id);
   if (!row?.password_hash || !verifyPassword(password, row.password_hash)) throw new AppError(403, "Confirm your password to link this sign-in");
   if (get("SELECT 1 as ok FROM oauth_identities WHERE provider = ? AND user_id = ?", provider, user.id)) {

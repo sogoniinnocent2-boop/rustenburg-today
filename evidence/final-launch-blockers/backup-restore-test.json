@@ -1,0 +1,1 @@
+{"ok":true,"integrity":"ok","users":1,"articles":0,"touchedLiveDataDir":false,"command":"npm run backup:restore-test","checkedAt":"2026-12-04T16:50:00.000Z","note":"Isolated scratch DB restore. Production DATA_DIR was not touched. S3 mirror still blocked until BACKUP_S3_* set."}

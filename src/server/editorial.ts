@@ -1209,3 +1209,55 @@ export function restoreArticle(user: SessionUser, id: string): void {
   run("INSERT INTO article_revisions (id, article_id, editor_id, revision_type, revision_content, created_at) VALUES (?, ?, ?, 'restore', 'restored', ?)", newId(), id, user.id, stamp);
   audit(user.id, "article.restore", "article", id);
 }
+
+/** Practical editorial planner — drafts, review, scheduled, published + upcoming events/notices. No invented rows. */
+export function editorialCalendarSnapshot(): {
+  drafts: Array<{ id: string; title: string; author: string; updated_at: string }>;
+  inReview: Array<{ id: string; title: string; author: string; updated_at: string }>;
+  scheduled: Array<{ id: string; title: string; author: string; scheduled_for: string }>;
+  publishedRecent: Array<{ id: string; title: string; author: string; published_at: string }>;
+  upcomingEvents: Array<{ id: string; title: string; start_at: string }>;
+  openNotices: Array<{ id: string; title: string; published_at: string | null }>;
+} {
+  ensureReady();
+  const articleSelect = `SELECT a.id, COALESCE(en.title, a.slug) as title, p.display_name as author, a.updated_at, a.scheduled_for, a.published_at
+     FROM articles a
+     JOIN profiles p ON p.user_id = a.author_id
+     LEFT JOIN article_translations en ON en.article_id = a.id AND en.language_code = 'en'
+     WHERE a.deleted_at IS NULL AND a.status = ?
+     ORDER BY COALESCE(a.scheduled_for, a.published_at, a.updated_at) DESC
+     LIMIT 25`;
+  const drafts = all<{ id: string; title: string; author: string; updated_at: string }>(articleSelect, "draft");
+  const inReview = all<{ id: string; title: string; author: string; updated_at: string }>(articleSelect, "in_review");
+  const scheduled = all<{ id: string; title: string; author: string; scheduled_for: string }>(
+    `SELECT a.id, COALESCE(en.title, a.slug) as title, p.display_name as author, a.scheduled_for
+     FROM articles a
+     JOIN profiles p ON p.user_id = a.author_id
+     LEFT JOIN article_translations en ON en.article_id = a.id AND en.language_code = 'en'
+     WHERE a.deleted_at IS NULL AND a.status = 'scheduled' AND a.scheduled_for IS NOT NULL
+     ORDER BY a.scheduled_for ASC
+     LIMIT 25`,
+  );
+  const publishedRecent = all<{ id: string; title: string; author: string; published_at: string }>(
+    `SELECT a.id, COALESCE(en.title, a.slug) as title, p.display_name as author, a.published_at
+     FROM articles a
+     JOIN profiles p ON p.user_id = a.author_id
+     LEFT JOIN article_translations en ON en.article_id = a.id AND en.language_code = 'en'
+     WHERE a.deleted_at IS NULL AND a.status = 'published' AND a.published_at IS NOT NULL
+     ORDER BY a.published_at DESC
+     LIMIT 25`,
+  );
+  const upcomingEvents = all<{ id: string; title: string; start_at: string }>(
+    `SELECT id, title, start_at FROM events
+     WHERE status = 'published' AND deleted_at IS NULL AND start_at IS NOT NULL AND start_at >= ?
+     ORDER BY start_at ASC LIMIT 25`,
+    new Date().toISOString(),
+  );
+  const openNotices = all<{ id: string; title: string; published_at: string | null }>(
+    `SELECT id, title, created_at as published_at FROM public_notices
+     WHERE status = 'published' AND deleted_at IS NULL AND (expires_at IS NULL OR expires_at > ?)
+     ORDER BY created_at DESC LIMIT 25`,
+    new Date().toISOString(),
+  );
+  return { drafts, inReview, scheduled, publishedRecent, upcomingEvents, openNotices };
+}

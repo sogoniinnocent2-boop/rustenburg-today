@@ -25,10 +25,11 @@ import {
   payoutBalanceSummary,
   reconcilePayoutObligation,
 } from "@/server/payments";
+import { editorialCalendarSnapshot } from "@/server/editorial";
 import { platformReadiness } from "@/server/editorial-readiness";
 import { currentUser } from "@/server/session";
 
-export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments", "readiness"];
+export const adminTabs = ["dashboard", "cms", "news", "ingest", "coverage", "editorial", "planner", "hero", "topfive", "media", "reports", "finance", "complaints", "jobs", "ads", "radio", "homepage", "weather", "departments", "readiness"];
 
 export const adminDeskLinks = [
   ["cms", "Content"],
@@ -36,6 +37,7 @@ export const adminDeskLinks = [
   ["ingest", "Ingestion"],
   ["coverage", "Source coverage"],
   ["editorial", "Wire review"],
+  ["planner", "Editorial planner"],
   ["hero", "Main story"],
   ["topfive", "Top five"],
   ["media", "Photographs"],
@@ -80,6 +82,7 @@ export async function CityAdmin({
       {active === "ingest" ? <IngestList locale={locale} /> : null}
       {active === "coverage" ? <CoverageDesk /> : null}
       {active === "editorial" ? <EditorialQueue locale={locale} /> : null}
+      {active === "planner" ? <EditorialPlanner locale={locale} /> : null}
       {active === "hero" ? <MainEditorialDesk locale={locale} query={query} previewId={previewId} /> : null}
       {active === "topfive" ? <TopForm locale={locale} /> : null}
       {active === "media" ? <MediaDesk locale={locale} /> : null}
@@ -922,6 +925,84 @@ function EditorialQueue({ locale }: { locale: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function EditorialPlanner({ locale }: { locale: string }) {
+  const snap = editorialCalendarSnapshot();
+  const section = (
+    title: string,
+    empty: string,
+    rows: Array<{ id: string; title: string; meta: string }>,
+    hrefFor: (id: string) => string,
+  ) => (
+    <section className="space-y-2">
+      <SectionHeading title={title} as="h3" />
+      {rows.length ? (
+        <ul className="space-y-2">
+          {rows.map((row) => (
+            <li key={row.id} className="glass-card flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+              <span>
+                <strong>{row.title}</strong> · {row.meta}
+              </span>
+              <a className="font-semibold" href={hrefFor(row.id)}>
+                Open
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted">{empty}</p>
+      )}
+    </section>
+  );
+  return (
+    <div className="space-y-6">
+      <SectionHeading
+        title="Editorial planner"
+        summary="Live drafts, review queue, scheduled pieces, recent publishes, upcoming events and open notices. Empty lists mean no real records yet — nothing is invented here."
+      />
+      {section(
+        "Drafts",
+        "No draft articles.",
+        snap.drafts.map((row) => ({ id: row.id, title: row.title, meta: `${row.author} · updated ${row.updated_at.slice(0, 10)}` })),
+        (id) => `/${locale}/admin/cms?edit=${id}`,
+      )}
+      {section(
+        "In review",
+        "No articles waiting for review.",
+        snap.inReview.map((row) => ({ id: row.id, title: row.title, meta: `${row.author} · updated ${row.updated_at.slice(0, 10)}` })),
+        (id) => `/${locale}/admin/cms?edit=${id}`,
+      )}
+      {section(
+        "Scheduled",
+        "No scheduled articles.",
+        snap.scheduled.map((row) => ({ id: row.id, title: row.title, meta: `${row.author} · ${row.scheduled_for.slice(0, 16).replace("T", " ")}` })),
+        (id) => `/${locale}/admin/cms?edit=${id}`,
+      )}
+      {section(
+        "Recently published",
+        "No published articles yet.",
+        snap.publishedRecent.map((row) => ({ id: row.id, title: row.title, meta: `${row.author} · ${row.published_at.slice(0, 10)}` })),
+        (id) => `/${locale}/admin/cms?edit=${id}`,
+      )}
+      {section(
+        "Upcoming events",
+        "No upcoming published events.",
+        snap.upcomingEvents.map((row) => ({ id: row.id, title: row.title, meta: row.start_at.slice(0, 16).replace("T", " ") })),
+        () => `/${locale}/events`,
+      )}
+      {section(
+        "Open public notices",
+        "No open published notices.",
+        snap.openNotices.map((row) => ({ id: row.id, title: row.title, meta: row.published_at ? row.published_at.slice(0, 10) : "published" })),
+        () => `/${locale}/notices`,
+      )}
+      <p className="text-sm">
+        Create and edit in <a className="font-semibold" href={`/${locale}/admin/cms`}>Content</a>
+        . Feature the homepage story under <a className="font-semibold" href={`/${locale}/admin/hero`}>Main story</a>.
+      </p>
+    </div>
   );
 }
 

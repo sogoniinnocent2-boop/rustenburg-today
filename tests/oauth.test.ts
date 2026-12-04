@@ -107,8 +107,44 @@ test("an Apple identity token is accepted only with a matching signature", () =>
   const identity = readAppleIdentity(token, [jwk], "today.rustenburg.test");
   assert.equal(identity.email, "ada@example.com");
   assert.equal(identity.emailVerified, true);
+  const returning = signEs256Jwt(
+    { alg: "ES256", kid: "test-key" },
+    { iss: "https://appleid.apple.com", aud: "today.rustenburg.test", exp: Math.floor(Date.now() / 1000) + 300, sub: "apple-subject" },
+    pem,
+  );
+  const returningIdentity = readAppleIdentity(returning, [jwk], "today.rustenburg.test");
+  assert.equal(returningIdentity.sub, "apple-subject");
+  assert.equal(returningIdentity.email, null);
+  assert.equal(returningIdentity.emailVerified, false);
   const tampered = `${token.slice(0, -2)}${token.endsWith("a") ? "bb" : "aa"}`;
   assert.throws(() => readAppleIdentity(tampered, [jwk], "today.rustenburg.test"), /valid identity/);
+});
+
+test("Apple can be linked after password confirmation", () => {
+  const email = `apple-link-${Math.random().toString(16).slice(2)}@example.com`;
+  const registered = registerAccount({
+    email,
+    password: "password123",
+    displayName: "Apple Linker",
+    dateOfBirth: "1991-03-03",
+    acceptedTerms: true,
+    guardianConsent: false,
+    locale: "en",
+    ip: email,
+  });
+  const user = verifyEmail(registered.verifyToken);
+  const ticket = beginOAuthLink(user, "password123", "apple");
+  completeOAuthLink(ticket, "apple", { sub: `apple-${email}`, email, emailVerified: true, name: "Apple Linker" });
+  assert.deepEqual(listOAuthProviders(user.id), ["apple"]);
+});
+
+test("Apple returning subject without email reopens the same account", () => {
+  const sub = `apple-return-${Date.now()}`;
+  const first = acceptOAuthProfile("apple", { sub, email: `first-${sub}@example.com`, emailVerified: true, name: "Return User" }, "en");
+  assert.equal(first.next, "profile");
+  const again = acceptOAuthProfile("apple", { sub, email: null, emailVerified: false, name: "Return User" }, "en");
+  assert.equal(again.next, "profile");
+  assert.equal(get<{ count: number }>("SELECT COUNT(*) as count FROM oauth_identities WHERE provider = 'apple' AND subject = ?", sub)?.count, 1);
 });
 
 test("matching emails do not silently merge OAuth accounts", () => {

@@ -1,6 +1,9 @@
 # Owner launch handover — Wave 4 (Paystack / OAuth / Backups)
 
-**Baseline:** `main@f45df6d` (pre–Wave 4)  
+**Canonical owner steps:** see **`FINAL_OWNER_CONFIGURATION_GUIDE.md`** (Paystack · OAuth · Backups · Editorial).  
+**Evidence matrix:** `evidence/final-launch-blockers/COMPLETION_MATRIX.md`
+
+**Baseline:** production Railway `048a4a56` on `main` (post-`d9950ab`)  
 **Rule:** Never paste secret values into chat, Git, or this file. Set secrets only in Railway (or a sealed ops vault).
 
 Current production honesty (until owner secrets land):
@@ -109,3 +112,11 @@ Callbacks:
 After Railway deploy, verify those three routes load and that Admin → Readiness shows live pending submission / claim counts (zeros are honest when empty).
 
 Parent agent deploys through the existing Railway workflow when that step is authorised.
+
+---
+
+## Visible public transform (shipped)
+
+**Git:** `17b4df5` · **Railway:** `048a4a56`
+
+Homepage/nav and catalogue polish (business profile layout, search filters and empty states, services toolbar, business “Grow” panel) shipped in that deploy. No database reset — additive reads only (e.g. `business_images`, published deals by `business_id`). Later UI-only passes should keep the same honesty rules: no invented listings, prices, or paid status.

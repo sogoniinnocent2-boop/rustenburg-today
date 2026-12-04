@@ -21,6 +21,8 @@ export function googleStartUrl(locale: string, state: string): string {
 }
 
 export function googleRedirectUri(): string {
+  const override = process.env.GOOGLE_CALLBACK_URL?.trim();
+  if (override && /^https?:\/\//i.test(override)) return override.replace(/\/$/, "");
   const base = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
   return `${base.replace(/\/$/, "")}/api/auth/google/callback`;
 }

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { exchangeAppleCode } from "@/server/apple";
 import { ensureReady } from "@/server/init";
-import { acceptOAuthProfile, parseOAuthCallbackState, publicSiteUrl } from "@/server/oauth";
+import { acceptOAuthProfile, completeOAuthLink, parseOAuthCallbackState, publicSiteUrl } from "@/server/oauth";
 
 export const runtime = "nodejs";
 
@@ -29,17 +29,43 @@ async function finish(request: NextRequest, state: string, code: string, error: 
   try {
     const identity = await exchangeAppleCode(code);
     const name = appleName(userJson) || "Rustenburg resident";
-    const result = acceptOAuthProfile("apple", { sub: identity.sub, email: identity.email, emailVerified: identity.emailVerified, name }, locale, {
+    const shared = {
+      sub: identity.sub,
+      email: identity.email,
+      emailVerified: identity.emailVerified,
+      name,
+    };
+    const linkTicket = request.cookies.get("rt_oauth_link")?.value;
+    if (linkTicket) {
+      completeOAuthLink(linkTicket, "apple", shared);
+      const response = NextResponse.redirect(
+        publicSiteUrl(request, `/${locale}/account/security?notice=${encodeURIComponent("Apple linked")}`),
+      );
+      response.cookies.set("rt_apple_state", "", { path: "/", maxAge: 0 });
+      response.cookies.set("rt_oauth_link", "", { path: "/", maxAge: 0 });
+      return response;
+    }
+    const result = acceptOAuthProfile("apple", shared, locale, {
       ip: request.headers.get("x-forwarded-for") || undefined,
       userAgent: request.headers.get("user-agent") || undefined,
     });
     const next = result.next === "profile" ? `/${locale}/auth/google-profile` : `/${locale}`;
     const response = NextResponse.redirect(publicSiteUrl(request, next));
-    response.cookies.set("rt_session", result.cookie, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 14 * 24 * 60 * 60 });
+    response.cookies.set("rt_session", result.cookie, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 14 * 24 * 60 * 60,
+    });
     response.cookies.set("rt_apple_state", "", { path: "/", maxAge: 0 });
     return response;
   } catch (caught) {
-    return back(caught instanceof Error ? caught.message : "Apple sign-in failed");
+    const linkTicket = request.cookies.get("rt_oauth_link")?.value;
+    const path = linkTicket ? "/account/security" : "/auth/sign-in";
+    return NextResponse.redirect(
+      publicSiteUrl(request, `/${locale}${path}?error=${encodeURIComponent(caught instanceof Error ? caught.message : "Apple sign-in failed")}`),
+    );
   }
 }
 

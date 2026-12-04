@@ -134,3 +134,28 @@ function runPast(articleId: string): void {
   const past = new Date(Date.now() - 60_000).toISOString();
   run("UPDATE articles SET scheduled_for = ? WHERE id = ?", past, articleId);
 }
+
+test("editorial calendar snapshot lists real draft review scheduled and published rows", async () => {
+  const { editorialCalendarSnapshot } = await import("../src/server/editorial");
+  const editor = person("planner-editor", ["editor"]);
+  const before = editorialCalendarSnapshot();
+  assert.ok(Array.isArray(before.drafts));
+  assert.ok(Array.isArray(before.upcomingEvents));
+  assert.ok(Array.isArray(before.openNotices));
+
+  const draft = createArticle(editor, {
+    categorySlug: "community",
+    language: "en",
+    title: "Planner draft for calendar snapshot",
+    excerpt: "A short excerpt for the editorial planner test.",
+    body: "Body copy confirms the planner only surfaces genuine article rows from the database.",
+    departmentSlug: "community",
+  });
+  const mid = editorialCalendarSnapshot();
+  assert.ok(mid.drafts.some((row) => row.id === draft.id));
+
+  reviewArticle(editor, draft.id, "publish");
+  const after = editorialCalendarSnapshot();
+  assert.ok(after.publishedRecent.some((row) => row.id === draft.id));
+  assert.equal(after.drafts.some((row) => row.id === draft.id), false);
+});

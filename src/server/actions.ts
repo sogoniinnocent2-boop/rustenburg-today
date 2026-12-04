@@ -1122,7 +1122,9 @@ export async function linkOAuthAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   const provider = text(form, "provider");
-  if (provider !== "google" && provider !== "facebook") redirect(`/${locale}/account/security?error=${encodeURIComponent("Choose Google or Facebook")}`);
+  if (provider !== "google" && provider !== "facebook" && provider !== "apple") {
+    redirect(`/${locale}/account/security?error=${encodeURIComponent("Choose Google, Apple, or Facebook")}`);
+  }
   try {
     const ticket = beginOAuthLink(user, text(form, "password"), provider as OAuthProvider);
     const jar = await cookies();

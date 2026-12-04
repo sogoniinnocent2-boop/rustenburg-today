@@ -1,0 +1,1 @@
+{"ok":true,"data":{"provider":"none","enabled":false,"reason":"No payment provider is configured. Payments stay disabled.","publicKeyConfigured":false,"secretKeyConfigured":false,"webhookSigningSecretConfigured":false,"transfersEnabled":false,"mode":"disabled","modeSources":{"effective":"disabled","env":null,"desk":"disabled","envOverridesDesk":false}}}
