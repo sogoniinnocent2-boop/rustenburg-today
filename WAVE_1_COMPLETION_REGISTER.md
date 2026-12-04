@@ -1,0 +1,43 @@
+# Wave 1 completion register
+
+**Branch:** `platform-completion/wave1`  
+**Date:** 2026-12-04  
+**Rule:** Unit / server-domain pass ≠ browser E2E PASS. Live payments and OAuth stay honest about production config.
+
+| Feature | Status | Evidence | Remaining |
+| --- | --- | --- | --- |
+| Paystack (server + webhook mocks) | **PASS** (unit) | `tests/paystack.test.ts` — init, signature, verify, provider status gates | Live/sandbox keys + successful real charge not proven this wave |
+| Subscriptions / plans | **PASS** (unit) | `tests/subscriptions-cart-education.test.ts`; `listPlans` audiences in `tests/integration-routes.test.ts`; prod GET `/en/plans` 200 in `evidence/wave1-staging/integration-smoke.json` | Browser subscribe E2E; paid plan charge path |
+| Cart | **PASS** (unit) / **PARTIAL** (browser) | Unit: cart add → unpaid order in `subscriptions-cart-education.test.ts`. Browser: `/en/cart` **404 on production** (branch route not deployed) — smoke `PARTIAL` | Deploy wave1; browser cart checkout E2E |
+| Tickets QR / promo / early-bird | **PASS** (unit) | `tests/platform.test.ts` — `scanTicket`, promo `SAVE20`, early-bird `salesStart` windows; UI QR helper on tickets page | Browser scan/promo E2E; offline scanner product claim not made |
+| Education hub | **PASS** (unit) / **PARTIAL** (browser) | Unit: challenges, certificates, typing/coding games, careers in `subscriptions-cart-education.test.ts`. Browser: `/en/education` **404 on production** | Deploy wave1; content fill; browser hub E2E |
+| My Rustenburg | **PARTIAL** | Route + auth gate in codebase (`src/app/[locale]/my/page.tsx`); production GET `/en/my` **404** (not deployed). Smoke documents expected redirect once live | Deploy; unauth redirect + authed hub browser proof |
+| Finance (admin snapshot) | **PASS** (unit) | `tests/finance-checkout.test.ts`; admin gate asserted in `tests/integration-routes.test.ts` | Staging/admin UI E2E (needs staging service) |
+| Payouts (obligation ledger) | **PASS** (unit) / **PARTIAL** (ops) | Owed obligations + `paid_offline` in `finance-checkout.test.ts`; seller statement list | No automatic bank/Paystack Transfer; offline settlement only |
+| SafeTrack | **PASS** (unit) | `tests/platform.test.ts` safetrack consent/SOS/emergency; journey check-in honesty | Mobile live location app still absent (documented product limit) |
+| 32 desks (department assignments) | **PASS** (prior ops) / **PASS** (catalog unit) | Prior launch/audit: 32 desks × 3 editors. City desk catalog unit: **80** kinds in `tests/desks.test.ts` | Do not confuse catalog (80) with department assignment matrix (32) |
+| Staging (Railway) | **PARTIAL** | Empty env created: id `b659510c-7cdd-4d72-8b9b-e140b06984c1` — `evidence/wave1-staging/README.md`. CLI relinked to **production** | Owner: new empty volume (never production volume), staging vars, deploy service — see README / `BLOCKED.md` |
+| Backups | **PASS** (local drill) / **BLOCKED** (offsite) | Local copies under `data/backups/`; restore drill `same:true` in `evidence/wave1-staging/restore-drill-log.txt` | Set durable `BACKUP_OFFSITE_DIR` — `evidence/wave1-staging/BLOCKED.md` |
+| Browser E2E | **PARTIAL** | Read-only prod GETs in `scripts/wave1-integration-smoke.mjs` → `integration-smoke.json` (**verdict PARTIAL**). Server function smoke: `tests/integration-routes.test.ts` **PASS** | Full authenticated browser E2E on staging after volume/vars; not claimed here |
+| OAuth | **PASS** (unit honesty) / **BLOCKED** (live) | `tests/oauth.test.ts` — providers stay closed without credentials | Configure Google/Facebook/Apple apps; live link proof |
+| Live payments | **BLOCKED** | Provider status unit tests require keys + `sandbox`/`live` mode; production honesty historically “payments disabled” | Owner enables sandbox/live Paystack deliberately; no live charge this wave |
+| Content | **PARTIAL** | Platform shell routes live; public-launch smoke noted empty official/news gaps; wave1 education/my/cart not on prod yet | Editorial fill; staging publish rehearsal; deploy wave1 surfaces |
+
+## Smoke verdict (2026-12-04)
+
+| Check | Result |
+| --- | --- |
+| Railway `staging` env create (no prod volume duplicate) | Created; next steps documented |
+| Restore drill | PASS (`same: true`, ~0.07s) |
+| `BACKUP_OFFSITE_DIR` | UNSET → BLOCKED for offsite |
+| Integration routes test (`ensureReady`) | PASS (3/3) |
+| Browser/public smoke | PARTIAL (health/home/plans OK; education/my/cart not on production) |
+
+## Blocker list (owner)
+
+1. **Staging usable deploy** — attach **new empty** volume + staging-only secrets; never bind `rustenburg-today-volume`.
+2. **`BACKUP_OFFSITE_DIR`** — configure durable offsite path and verify scheduled backup lands there.
+3. **Live / sandbox payments** — explicit Paystack enablement (not done this wave).
+4. **OAuth apps** — credentials + live link proof.
+5. **Authenticated browser E2E** — blocked on staging readiness; unit pass is not a substitute.
+6. **Production deploy of wave1 routes** — `/en/education`, `/en/my`, `/en/cart` still 404 on live site (no production deploy from this wave).

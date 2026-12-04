@@ -1,0 +1,86 @@
+{
+  "checkedAt": "2026-12-04T06:50:23.548Z",
+  "base": "https://www.rustenburgtoday.co.za",
+  "source": "production-readonly",
+  "note": "Read-only public GETs only. NOT E2E auth, NOT live payments, NOT admin flows. Unit/integration ensureReady coverage is separate (tests/integration-routes.test.ts).",
+  "routes": [
+    {
+      "route": "/en",
+      "status": 200,
+      "location": "",
+      "ms": 556,
+      "bytes": 150452,
+      "stackTrace": false,
+      "ok": true,
+      "class": "ok"
+    },
+    {
+      "route": "/en/education",
+      "status": 404,
+      "location": "",
+      "ms": 301,
+      "bytes": 37197,
+      "stackTrace": false,
+      "ok": true,
+      "class": "partial-not-deployed",
+      "note": "Route exists on wave1 branch; production still returns 404 (not E2E of branch UI)."
+    },
+    {
+      "route": "/en/my",
+      "status": 404,
+      "location": "",
+      "ms": 306,
+      "bytes": 37086,
+      "stackTrace": false,
+      "ok": true,
+      "class": "partial-not-deployed",
+      "note": "Route exists on wave1 branch; production still returns 404 (not E2E of branch UI)."
+    },
+    {
+      "route": "/en/cart",
+      "status": 404,
+      "location": "",
+      "ms": 329,
+      "bytes": 37114,
+      "stackTrace": false,
+      "ok": true,
+      "class": "partial-not-deployed",
+      "note": "Route exists on wave1 branch; production still returns 404 (not E2E of branch UI)."
+    },
+    {
+      "route": "/en/plans",
+      "status": 200,
+      "location": "",
+      "ms": 309,
+      "bytes": 61705,
+      "stackTrace": false,
+      "ok": true,
+      "class": "ok"
+    },
+    {
+      "route": "/api/v1/health",
+      "status": 200,
+      "location": "",
+      "ms": 289,
+      "bytes": 92,
+      "stackTrace": false,
+      "ok": true,
+      "class": "ok"
+    }
+  ],
+  "expectations": {
+    "healthOk": true,
+    "myRedirectsUnauthedWhenDeployed": true,
+    "noServerErrors": true,
+    "noStackTraces": true,
+    "wave1SurfacesOnProduction": "partial-not-deployed"
+  },
+  "failures": [],
+  "partial": [
+    "/en/education",
+    "/en/my",
+    "/en/cart"
+  ],
+  "pass": true,
+  "verdict": "PARTIAL"
+}
