@@ -77,6 +77,7 @@ const payload = {
     secretKeyConfigured: data?.secretKeyConfigured ?? null,
     publicKeyConfigured: data?.publicKeyConfigured ?? null,
     webhookSigningSecretConfigured: data?.webhookSigningSecretConfigured ?? null,
+    transfersEnabled: data?.transfersEnabled ?? null,
     reason: data?.reason ?? null,
     modeSources: data?.modeSources ?? null,
   },
