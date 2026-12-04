@@ -447,6 +447,36 @@ test("roles, geography, tickets, groups and property requests", () => {
     3,
   );
 
+  const earlyBird = addTicketType(seller, promoEvent.id, {
+    name: "Early bird",
+    priceCents: 5000,
+    capacity: 10,
+    salesStart: "2099-01-01T00:00",
+    salesEnd: "2099-12-31T23:59",
+  });
+  assert.equal(
+    get<{ sales_start: string | null }>("SELECT sales_start FROM event_tickets WHERE id = ?", earlyBird)?.sales_start,
+    "2099-01-01T00:00:00.000Z",
+  );
+  assert.throws(() => createTicketOrder(buyer, earlyBird, 1), /have not opened yet/i);
+  const closedBird = addTicketType(seller, promoEvent.id, {
+    name: "Closed bird",
+    priceCents: 4000,
+    capacity: 10,
+    salesStart: "2000-01-01T00:00",
+    salesEnd: "2000-06-01T00:00",
+  });
+  assert.throws(() => createTicketOrder(buyer, closedBird, 1), /have closed/i);
+  const openBird = addTicketType(seller, promoEvent.id, {
+    name: "Open window",
+    priceCents: 3500,
+    capacity: 10,
+    salesStart: "2000-01-01T00:00",
+    salesEnd: "2099-12-31T23:59",
+  });
+  assert.equal(createTicketOrder(buyer, openBird, 1).amountCents, 3500);
+  assert.ok(get<{ id: string }>("SELECT id FROM schema_migrations WHERE id = ?", "0029_edu_certs_ticket_sales"));
+
   const report = organiserEventReport(seller, event.id);
   assert.equal(report.eventId, event.id);
   assert.ok(report.soldPaid >= 2);

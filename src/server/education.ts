@@ -97,7 +97,30 @@ function normalizeAnswer(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-export function attemptChallenge(user: SessionUser, challengeId: string, answer: string): { correct: boolean; id: string } {
+function issueEducationCertificate(userId: string, challengeId: string): string {
+  const existing = get<{ code: string }>(
+    "SELECT code FROM education_certificates WHERE user_id = ? AND challenge_id = ?",
+    userId,
+    challengeId,
+  );
+  if (existing) return existing.code;
+  const code = `RT-EDU-${new Date().getFullYear()}-${newId().slice(0, 8).toUpperCase()}`;
+  run(
+    "INSERT INTO education_certificates (id, user_id, challenge_id, code, created_at) VALUES (?, ?, ?, ?, ?)",
+    newId(),
+    userId,
+    challengeId,
+    code,
+    new Date().toISOString(),
+  );
+  return code;
+}
+
+export function attemptChallenge(
+  user: SessionUser,
+  challengeId: string,
+  answer: string,
+): { correct: boolean; id: string; certificateCode?: string } {
   ensureReady();
   assertActive(user);
   const challenge = get<{ id: string; answer_key: string; status: string }>(
@@ -110,6 +133,7 @@ export function attemptChallenge(user: SessionUser, challengeId: string, answer:
   rateLimit(`edu-challenge:${user.id}`, 60, 60 * 60 * 1000);
   const correct = normalizeAnswer(clean) === normalizeAnswer(challenge.answer_key) ? 1 : 0;
   const id = newId();
+  const stamp = new Date().toISOString();
   run(
     "INSERT INTO education_challenge_attempts (id, challenge_id, user_id, answer, correct, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     id,
@@ -117,9 +141,50 @@ export function attemptChallenge(user: SessionUser, challengeId: string, answer:
     user.id,
     clean,
     correct,
-    new Date().toISOString(),
+    stamp,
   );
-  return { correct: correct === 1, id };
+  if (correct !== 1) return { correct: false, id };
+  const certificateCode = issueEducationCertificate(user.id, challengeId);
+  return { correct: true, id, certificateCode };
+}
+
+/** Own certificates for the education page. Minor display names are anonymized. */
+export function listEducationCertificates(userId: string): Array<{
+  id: string;
+  code: string;
+  challenge_id: string;
+  challenge_title: string;
+  created_at: string;
+  display_name: string;
+}> {
+  ensureReady();
+  const rows = all<{
+    id: string;
+    code: string;
+    challenge_id: string;
+    challenge_title: string;
+    created_at: string;
+    display_name: string;
+    is_minor: number;
+  }>(
+    `SELECT c.id, c.code, c.challenge_id, ch.title as challenge_title, c.created_at,
+            p.display_name, u.is_minor
+     FROM education_certificates c
+     JOIN education_challenges ch ON ch.id = c.challenge_id
+     JOIN users u ON u.id = c.user_id
+     JOIN profiles p ON p.user_id = c.user_id
+     WHERE c.user_id = ?
+     ORDER BY c.created_at DESC`,
+    userId,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    code: row.code,
+    challenge_id: row.challenge_id,
+    challenge_title: row.challenge_title,
+    created_at: row.created_at,
+    display_name: anonymizeLearnerName(row.display_name, row.is_minor === 1),
+  }));
 }
 
 export function recordEducationGameScore(

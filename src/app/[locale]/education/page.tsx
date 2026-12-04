@@ -3,7 +3,13 @@ import { localePath } from "@/lib/i18n";
 import { Field, HiddenLocale, Notice, PageIntro, button, control } from "@/components/chrome";
 import { educationAction } from "@/server/actions";
 import { practiceSet } from "@/server/commercial";
-import { educationGameLeaders, listChallenges, listPublishedSchools, mathBattleRound } from "@/server/education";
+import {
+  educationGameLeaders,
+  listChallenges,
+  listEducationCertificates,
+  listPublishedSchools,
+  mathBattleRound,
+} from "@/server/education";
 import { currentUser } from "@/server/session";
 import { logPageView } from "@/server/store";
 
@@ -12,7 +18,7 @@ export default async function EducationPage({
   searchParams,
 }: {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ error?: string; notice?: string; points?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; points?: string; code?: string }>;
 }) {
   const { locale } = await params;
   const query = await searchParams;
@@ -20,6 +26,7 @@ export default async function EducationPage({
   logPageView("/education", user?.id ?? null);
   const schools = listPublishedSchools();
   const challenges = listChallenges();
+  const certificates = user ? listEducationCertificates(user.id) : [];
   const spelling = practiceSet("spelling");
   const mathRound = mathBattleRound();
   const leaders = educationGameLeaders("math_battle", Boolean(user?.isMinor));
@@ -28,9 +35,11 @@ export default async function EducationPage({
       ? "That answer is correct."
       : query.notice === "incorrect"
         ? "That answer does not match the practice key."
-        : query.notice === "score"
-          ? `Score recorded${query.points ? `: ${query.points} points` : ""}.`
-          : query.notice;
+        : query.notice === "certificate"
+          ? `Challenge complete. Certificate ${query.code || ""} issued.`
+          : query.notice === "score"
+            ? `Score recorded${query.points ? `: ${query.points} points` : ""}.`
+            : query.notice;
 
   return (
     <div className="space-y-8">
@@ -98,6 +107,28 @@ export default async function EducationPage({
           </p>
         )}
       </section>
+
+      {user ? (
+        <section className="space-y-3">
+          <h2 className="font-serif text-2xl">Your challenge certificates</h2>
+          <p className="text-sm text-muted">
+            Practice completion records only — not formal qualifications. Learner names stay anonymous for under-18 accounts.
+          </p>
+          {certificates.length ? (
+            certificates.map((cert) => (
+              <article key={cert.id} className="glass-card space-y-1 p-4">
+                <p className="text-xs uppercase tracking-wide text-emerald">{cert.code}</p>
+                <h3 className="font-serif text-xl">{cert.challenge_title}</h3>
+                <p className="text-sm">
+                  {cert.display_name} · {cert.created_at.slice(0, 10)}
+                </p>
+              </article>
+            ))
+          ) : (
+            <p className="text-sm text-muted">No challenge certificates yet. Submit a correct challenge answer to earn one.</p>
+          )}
+        </section>
+      ) : null}
 
       <section className="space-y-3">
         <h2 className="font-serif text-2xl">Challenges</h2>

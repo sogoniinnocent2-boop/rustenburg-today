@@ -7,8 +7,16 @@ import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, ve
 import { addToCart, checkoutCart, createProduct, listCart, moderateProduct } from "../src/server/commerce";
 import { activePlan, cancelPlan, hasEntitlement, listOpenQuotes, listPlans, resolveSubscriptionAmount, subscribe } from "../src/server/commercial";
 import { createPost, listPosts } from "../src/server/community";
-import { get } from "../src/server/db";
-import { anonymizeLearnerName, attemptChallenge, gradeTypingChallenge, listChallenges, recordEducationGameScore, typingPrompt } from "../src/server/education";
+import { get, run } from "../src/server/db";
+import {
+  anonymizeLearnerName,
+  attemptChallenge,
+  gradeTypingChallenge,
+  listChallenges,
+  listEducationCertificates,
+  recordEducationGameScore,
+  typingPrompt,
+} from "../src/server/education";
 import { useTestDatabase } from "../src/server/init";
 import { grantRole } from "../src/server/permissions";
 
@@ -141,10 +149,34 @@ test("education challenge attempt grades correctly", () => {
   assert.ok(math);
   const wrong = attemptChallenge(buyer, "challenge-math-add", "41");
   assert.equal(wrong.correct, false);
+  assert.equal(wrong.certificateCode, undefined);
+  assert.equal(get("SELECT id FROM education_certificates WHERE user_id = ? AND challenge_id = ?", buyer.id, "challenge-math-add"), undefined);
   const right = attemptChallenge(buyer, "challenge-math-add", "42");
   assert.equal(right.correct, true);
+  assert.ok(right.certificateCode?.startsWith("RT-EDU-"));
+  const certRow = get<{ code: string }>(
+    "SELECT code FROM education_certificates WHERE user_id = ? AND challenge_id = ?",
+    buyer.id,
+    "challenge-math-add",
+  );
+  assert.equal(certRow?.code, right.certificateCode);
+  const again = attemptChallenge(buyer, "challenge-math-add", "42");
+  assert.equal(again.certificateCode, right.certificateCode);
   const geo = attemptChallenge(buyer, "challenge-geo-nw", "North West");
   assert.equal(geo.correct, true);
+  assert.ok(geo.certificateCode?.startsWith("RT-EDU-"));
+  const listed = listEducationCertificates(buyer.id);
+  assert.ok(listed.length >= 2);
+  assert.ok(listed.every((row) => row.code.startsWith("RT-EDU-")));
+});
+
+test("education certificate list anonymizes minor display names", () => {
+  run("UPDATE users SET is_minor = 1 WHERE id = ?", buyer.id);
+  run("UPDATE profiles SET display_name = ? WHERE user_id = ?", "Minor Learner Name", buyer.id);
+  const listed = listEducationCertificates(buyer.id);
+  assert.ok(listed.length >= 1);
+  assert.ok(listed.every((row) => row.display_name === "Learner"));
+  run("UPDATE users SET is_minor = 0 WHERE id = ?", buyer.id);
 });
 
 test("education game score records and minor names anonymize", () => {

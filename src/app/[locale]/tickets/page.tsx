@@ -159,6 +159,9 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             <input name="name" required placeholder="Ticket type" className={control} />
             <input name="price" placeholder="Price in rands, such as 150.00" className={control} />
             <input name="capacity" type="number" min={0} placeholder="Capacity" className={control} />
+            <input name="sales_start" type="datetime-local" placeholder="Sales start (optional early bird)" className={control} title="Sales open at" />
+            <input name="sales_end" type="datetime-local" placeholder="Sales end (optional)" className={control} title="Sales close at" />
+            <p className="text-xs text-muted">Optional sales window for early-bird or timed ticket types. Leave blank for always-on sales.</p>
             <button className={button}>Add ticket type</button>
           </form>
           <form action={complimentaryAction} className="grid gap-2">

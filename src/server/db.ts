@@ -112,6 +112,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyJobAlerts(db);
   applyPropertyFeatured(db);
   applyHomeworkAndGroupBooking(db);
+  applyEducationCertificatesAndTicketSalesWindows(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -410,6 +411,32 @@ function applyHomeworkAndGroupBooking(db: DatabaseSync): void {
   `);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0028_homework_group_booking", new Date().toISOString());
+}
+
+/** Education challenge certificates and early-bird ticket sales windows. Additive only. */
+function applyEducationCertificatesAndTicketSalesWindows(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0029_edu_certs_ticket_sales")) return;
+
+  addColumn(db, "event_tickets", "sales_start", "TEXT");
+  addColumn(db, "event_tickets", "sales_end", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS education_certificates (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id),
+      challenge_id TEXT NOT NULL REFERENCES education_challenges(id),
+      code TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL,
+      UNIQUE(user_id, challenge_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_education_certificates_user ON education_certificates(user_id, created_at);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run(
+    "0029_edu_certs_ticket_sales",
+    new Date().toISOString(),
+  );
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

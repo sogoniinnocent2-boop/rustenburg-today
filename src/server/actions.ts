@@ -1137,7 +1137,13 @@ export async function ticketTypeAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    addTicketType(user, text(form, "event"), { name: text(form, "name"), priceCents: text(form, "price") ? randsToCents(text(form, "price")) : 0, capacity: Number(text(form, "capacity") || 0) });
+    addTicketType(user, text(form, "event"), {
+      name: text(form, "name"),
+      priceCents: text(form, "price") ? randsToCents(text(form, "price")) : 0,
+      capacity: Number(text(form, "capacity") || 0),
+      salesStart: text(form, "sales_start") || null,
+      salesEnd: text(form, "sales_end") || null,
+    });
     redirect(`/${locale}/tickets?notice=saved`);
   } catch (error) {
     fail(locale, "/tickets", error);
@@ -1463,6 +1469,9 @@ export async function educationAction(form: FormData): Promise<void> {
       decideTutorBooking(user, text(form, "booking"), text(form, "decision") === "accept");
     } else if (intent === "challenge") {
       const result = attemptChallenge(user, text(form, "challenge"), text(form, "answer"));
+      if (result.correct && result.certificateCode) {
+        redirect(`/${locale}${next}?notice=certificate&code=${encodeURIComponent(result.certificateCode)}`);
+      }
       redirect(`/${locale}${next}?notice=${result.correct ? "correct" : "incorrect"}`);
     } else if (intent === "math") {
       const round = mathBattleRound();

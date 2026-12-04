@@ -246,6 +246,14 @@ function applyPromoDiscount(
 /** Maximum tickets in one group booking order. */
 export const MAX_TICKET_GROUP_SIZE = 8;
 
+function normalizeTicketSalesInstant(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return `${raw}:00.000Z`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)) return `${raw}.000Z`;
+  return raw.slice(0, 40);
+}
+
 export function createTicketOrder(
   user: SessionUser,
   ticketId: string,
@@ -263,8 +271,16 @@ export function createTicketOrder(
       `Group bookings are limited to ${MAX_TICKET_GROUP_SIZE} tickets. Choose a quantity from 1 to ${MAX_TICKET_GROUP_SIZE}.`,
     );
   }
-  const ticket = get<{ id: string; event_id: string; price_cents: number; capacity: number; reserved_count: number }>(
-    `SELECT t.id, t.event_id, t.price_cents, t.capacity, t.reserved_count
+  const ticket = get<{
+    id: string;
+    event_id: string;
+    price_cents: number;
+    capacity: number;
+    reserved_count: number;
+    sales_start: string | null;
+    sales_end: string | null;
+  }>(
+    `SELECT t.id, t.event_id, t.price_cents, t.capacity, t.reserved_count, t.sales_start, t.sales_end
      FROM event_tickets t JOIN events e ON e.id = t.event_id
      WHERE t.id = ? AND e.status = 'published' AND e.deleted_at IS NULL`,
     ticketId,
@@ -272,6 +288,12 @@ export function createTicketOrder(
   if (!ticket) throw new AppError(404, "Ticket not found");
   const id = newId();
   const stamp = new Date().toISOString();
+  if (ticket.sales_start && stamp < ticket.sales_start) {
+    throw new AppError(409, "Ticket sales have not opened yet for this ticket type");
+  }
+  if (ticket.sales_end && stamp > ticket.sales_end) {
+    throw new AppError(409, "Ticket sales have closed for this ticket type");
+  }
   const baseAmount = ticket.price_cents * qty;
   const codes: string[] = [];
   let amount = baseAmount;
@@ -560,7 +582,11 @@ export function releaseExpiredTicketHolds(now = Date.now()): number {
   return rows.length;
 }
 
-export function addTicketType(user: SessionUser, eventId: string, input: { name: string; priceCents: number; capacity: number }): string {
+export function addTicketType(
+  user: SessionUser,
+  eventId: string,
+  input: { name: string; priceCents: number; capacity: number; salesStart?: string | null; salesEnd?: string | null },
+): string {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "tickets.manage");
@@ -571,8 +597,22 @@ export function addTicketType(user: SessionUser, eventId: string, input: { name:
   if (name.length < 2 || name.length > 40) throw new AppError(400, "Name the ticket type");
   if (!Number.isInteger(input.priceCents) || input.priceCents < 0 || input.priceCents > 100_000_000) throw new AppError(400, "Enter a price in cents");
   if (!Number.isInteger(input.capacity) || input.capacity < 0 || input.capacity > 100000) throw new AppError(400, "Enter a capacity");
+  const salesStart = normalizeTicketSalesInstant(input.salesStart);
+  const salesEnd = normalizeTicketSalesInstant(input.salesEnd);
+  if (salesStart && salesEnd && salesStart > salesEnd) {
+    throw new AppError(400, "Sales start must be before sales end");
+  }
   const id = newId();
-  run("INSERT INTO event_tickets (id, event_id, ticket_type, price_cents, currency, capacity, reserved_count) VALUES (?, ?, ?, ?, 'ZAR', ?, 0)", id, eventId, name, input.priceCents, input.capacity);
+  run(
+    "INSERT INTO event_tickets (id, event_id, ticket_type, price_cents, currency, capacity, reserved_count, sales_start, sales_end) VALUES (?, ?, ?, ?, 'ZAR', ?, 0, ?, ?)",
+    id,
+    eventId,
+    name,
+    input.priceCents,
+    input.capacity,
+    salesStart,
+    salesEnd,
+  );
   audit(user.id, "ticket.type", "event", eventId, { ticket: id });
   return id;
 }
