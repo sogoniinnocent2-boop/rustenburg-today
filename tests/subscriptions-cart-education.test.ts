@@ -5,7 +5,8 @@ import path from "node:path";
 import { before, test } from "node:test";
 import { decideRoleRequest, loadUser, registerAccount, requestPrivilegedRole, verifyEmail, type SessionUser } from "../src/server/auth";
 import { addToCart, checkoutCart, createProduct, listCart, moderateProduct } from "../src/server/commerce";
-import { activePlan, hasEntitlement, listPlans, subscribe } from "../src/server/commercial";
+import { activePlan, cancelPlan, hasEntitlement, listOpenQuotes, listPlans, resolveSubscriptionAmount, subscribe } from "../src/server/commercial";
+import { createPost, listPosts } from "../src/server/community";
 import { get } from "../src/server/db";
 import { anonymizeLearnerName, attemptChallenge, listChallenges, recordEducationGameScore } from "../src/server/education";
 import { useTestDatabase } from "../src/server/init";
@@ -60,6 +61,52 @@ test("personal free plan activates without payment", () => {
   assert.equal(result.amountCents, 0);
   assert.equal(activePlan(learner.id)?.code, "personal_free");
   assert.equal(hasEntitlement(learner.id, "advanced_alerts"), false);
+});
+
+test("annual billing uses annual_price_cents or monthly times ten", () => {
+  const starter = listPlans("business").find((plan) => plan.code === "starter");
+  assert.ok(starter);
+  assert.equal(resolveSubscriptionAmount(starter, "monthly"), 9900);
+  // Seeded starter has no annual_price_cents; annual defaults to monthly*10.
+  assert.equal(starter.annual_price_cents, null);
+  assert.equal(resolveSubscriptionAmount(starter, "annual"), 99000);
+  const annual = subscribe(buyer, "starter", "annual");
+  assert.equal(annual.amountCents, 99000);
+  assert.equal(annual.billingInterval, "annual");
+  assert.equal(annual.status, "preview");
+  const row = get<{ billing_interval: string; amount_cents: number }>(
+    "SELECT billing_interval, amount_cents FROM business_subscriptions WHERE id = ?",
+    annual.id,
+  );
+  assert.equal(row?.billing_interval, "annual");
+  assert.equal(row?.amount_cents, 99000);
+  cancelPlan(buyer);
+  const personalPlus = listPlans("personal").find((plan) => plan.code === "personal_plus");
+  assert.ok(personalPlus);
+  assert.equal(personalPlus.annual_price_cents, 29000);
+  const billedAnnual = subscribe(buyer, "personal_plus", "annual");
+  assert.equal(billedAnnual.amountCents, 29000);
+  cancelPlan(buyer);
+});
+
+test("cancel removes quote entitlements", () => {
+  const starter = subscribe(seller, "starter");
+  assert.equal(starter.status, "preview");
+  assert.equal(hasEntitlement(seller.id, "quotes"), true);
+  assert.equal(listOpenQuotes(seller).length >= 0, true);
+  cancelPlan(seller);
+  assert.equal(hasEntitlement(seller.id, "quotes"), false);
+  assert.equal(activePlan(seller.id), null);
+  assert.throws(() => listOpenQuotes(seller), /Starter|quote/i);
+});
+
+test("community list and create stay free without a paid plan", () => {
+  assert.equal(hasEntitlement(buyer.id, "quotes"), false);
+  const before = listPosts(buyer.id).total;
+  const post = createPost(buyer, { body: "A free community note from the subscriptions suite about the Saturday market." });
+  assert.ok(post.id);
+  assert.equal(post.status, "published");
+  assert.equal(listPosts(buyer.id).total >= before + 1, true);
 });
 
 test("cart add and checkout creates an unpaid marketplace order", () => {

@@ -69,9 +69,28 @@ export function hasEntitlement(userId: string, key: string): boolean {
   return Boolean(value);
 }
 
-export function subscribe(user: SessionUser, code: string): { id: string; status: string; amountCents: number } {
+export type BillingInterval = "monthly" | "annual";
+
+/** Annual charge: plan.annual_price_cents when set; otherwise monthly*10 for paid plans (2 months free). */
+export function resolveSubscriptionAmount(plan: Plan, interval: BillingInterval): number {
+  if (interval === "annual") {
+    if (plan.annual_price_cents != null && Number.isInteger(plan.annual_price_cents) && plan.annual_price_cents >= 0) {
+      return plan.annual_price_cents;
+    }
+    if (plan.price_cents > 0) return plan.price_cents * 10;
+    return 0;
+  }
+  return plan.price_cents;
+}
+
+export function subscribe(
+  user: SessionUser,
+  code: string,
+  interval: BillingInterval = "monthly",
+): { id: string; status: string; amountCents: number; billingInterval: BillingInterval } {
   ensureReady();
   assertActive(user);
+  const billingInterval: BillingInterval = interval === "annual" ? "annual" : "monthly";
   const plan = get<Plan>(`SELECT ${PLAN_SELECT} FROM commercial_plans WHERE code = ? AND active = 1`, code);
   if (!plan) throw new AppError(404, "Plan not found");
   if (user.isMinor && plan.audience === "business") {
@@ -82,22 +101,29 @@ export function subscribe(user: SessionUser, code: string): { id: string; status
   const current = activePlan(user.id);
   if (current && current.code !== plan.code) throw new AppError(409, "Cancel the current plan before choosing another");
   if (current && current.code === plan.code) throw new AppError(409, "That plan is already active");
+  const amountCents = resolveSubscriptionAmount(plan, billingInterval);
   const id = newId();
   const stamp = new Date().toISOString();
   const paymentsOpen = setting("payment_mode", "disabled") !== "disabled";
-  const status = plan.price_cents === 0 ? "active" : paymentsOpen ? "unpaid" : "preview";
+  const status = amountCents === 0 ? "active" : paymentsOpen ? "unpaid" : "preview";
   run(
-    "INSERT INTO business_subscriptions (id, user_id, plan_code, amount_cents, status, created_at, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO business_subscriptions (id, user_id, plan_code, amount_cents, status, created_at, paid_at, billing_interval) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     id,
     user.id,
     plan.code,
-    plan.price_cents,
+    amountCents,
     status,
     stamp,
     status === "active" ? stamp : null,
+    billingInterval,
   );
-  audit(user.id, "plan.subscribe", "subscription", id, { plan: plan.code, cents: plan.price_cents, audience: plan.audience });
-  return { id, status, amountCents: plan.price_cents };
+  audit(user.id, "plan.subscribe", "subscription", id, {
+    plan: plan.code,
+    cents: amountCents,
+    audience: plan.audience,
+    interval: billingInterval,
+  });
+  return { id, status, amountCents, billingInterval };
 }
 
 export function cancelPlan(user: SessionUser): void {
@@ -218,14 +244,18 @@ export function requestOpenQuote(user: SessionUser, category: string, message: s
 export function listOpenQuotes(user: SessionUser): Array<Record<string, unknown>> {
   ensureReady();
   assertActive(user);
-  if (rankOf(user.id) < 1) throw new AppError(403, "An active Starter plan or above is required to read quote requests");
+  if (!hasEntitlement(user.id, "quotes") && rankOf(user.id) < 1) {
+    throw new AppError(403, "An active Starter plan or above is required to read quote requests");
+  }
   return all("SELECT id, category, message, created_at FROM open_quotes WHERE status = 'open' ORDER BY created_at DESC LIMIT 50");
 }
 
 export function respondToQuote(user: SessionUser, quoteId: string, businessId: string, message: string): void {
   ensureReady();
   assertActive(user);
-  if (rankOf(user.id) < 1) throw new AppError(403, "An active Starter plan or above is required to respond");
+  if (!hasEntitlement(user.id, "quotes") && rankOf(user.id) < 1) {
+    throw new AppError(403, "An active Starter plan or above is required to respond");
+  }
   if (message.trim().length < 8) throw new AppError(400, "Write the quotation");
   const business = get("SELECT id FROM businesses WHERE id = ? AND owner_id = ? AND deleted_at IS NULL", businessId, user.id);
   if (!business) throw new AppError(403, "Choose one of your businesses");

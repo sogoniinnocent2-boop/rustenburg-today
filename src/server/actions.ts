@@ -37,7 +37,7 @@ import { AppError } from "./errors";
 import { currentUser, writePreference, writeSession } from "./session";
 import { cookies } from "next/headers";
 import { beginOAuthLink, completeOAuthProfile, unlinkOAuthProvider, type OAuthProvider } from "./oauth";
-import { addOrganisationStaff, createGroup, createOrganisation, createTicketOrder, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, scanTicket, addTicketType, issueComplimentary } from "./platform";
+import { addOrganisationStaff, createGroup, createOrganisation, createPromoCode, createTicketOrder, joinGroup, requestAccommodation, requestTicketRefund, requestViewing, scanTicket, addTicketType, issueComplimentary } from "./platform";
 import { clearSearchHistory, saveSearch } from "./search";
 import { addNewsSource, confirmVacancy, fileComplaint, leaveRadioMessage, recordWeather, reviewNewsItem, saveRadioLicence, scheduleTopFive, setBlock, setSourceStatus, setStationAir, verifyEmployerIdentity, pullSource, reportVacancy } from "./citydesk";
 import { setSourceDepartments } from "./multisource";
@@ -1082,7 +1082,7 @@ export async function ticketOrderAction(form: FormData): Promise<void> {
   const user = await currentUser();
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
-    const order = createTicketOrder(user, text(form, "ticket"), Number(text(form, "quantity") || 1));
+    const order = createTicketOrder(user, text(form, "ticket"), Number(text(form, "quantity") || 1), text(form, "promo") || undefined);
     redirect(`/${locale}/tickets?notice=${order.amountCents === 0 ? "issued" : "unpaid"}`);
   } catch (error) {
     fail(locale, "/tickets", error);
@@ -1109,6 +1109,27 @@ export async function ticketTypeAction(form: FormData): Promise<void> {
   if (!user) redirect(`/${locale}/auth/sign-in`);
   try {
     addTicketType(user, text(form, "event"), { name: text(form, "name"), priceCents: text(form, "price") ? randsToCents(text(form, "price")) : 0, capacity: Number(text(form, "capacity") || 0) });
+    redirect(`/${locale}/tickets?notice=saved`);
+  } catch (error) {
+    fail(locale, "/tickets", error);
+  }
+}
+
+export async function ticketPromoAction(form: FormData): Promise<void> {
+  const locale = localeOf(form);
+  const user = await currentUser();
+  if (!user) redirect(`/${locale}/auth/sign-in`);
+  try {
+    const percentRaw = text(form, "percent");
+    const amountRaw = text(form, "amount");
+    createPromoCode(user, text(form, "event"), {
+      code: text(form, "code"),
+      percentOff: percentRaw ? Number(percentRaw) : null,
+      amountOffCents: amountRaw ? randsToCents(amountRaw) : null,
+      maxUses: text(form, "max") ? Number(text(form, "max")) : null,
+      startsAt: text(form, "starts") || null,
+      endsAt: text(form, "ends") || null,
+    });
     redirect(`/${locale}/tickets?notice=saved`);
   } catch (error) {
     fail(locale, "/tickets", error);
@@ -1341,7 +1362,10 @@ export async function planAction(form: FormData): Promise<void> {
         summary: text(form, "summary"),
         audience: text(form, "audience") === "personal" || text(form, "audience") === "school" ? text(form, "audience") as "personal" | "school" : "business",
       });
-    } else subscribe(user, text(form, "plan"));
+    } else {
+      const interval = text(form, "interval") === "annual" ? "annual" : "monthly";
+      subscribe(user, text(form, "plan"), interval);
+    }
     redirect(`/${locale}/plans?notice=saved`);
   } catch (error) {
     fail(locale, "/plans", error);

@@ -4,7 +4,7 @@ import { Empty, HiddenLocale, Money, Notice, PageIntro, When, button, control } 
 import { PaystackPayForm } from "@/components/paystack-pay";
 import { publishedTickets } from "@/server/discover";
 import { listMyTickets, listMyUnpaidTicketOrders } from "@/server/platform";
-import { ticketOrderAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
+import { ticketOrderAction, ticketPromoAction, ticketScanAction, ticketTypeAction, complimentaryAction } from "@/server/actions";
 import { currentUser } from "@/server/session";
 import { hasPermission } from "@/server/permissions";
 import { setting } from "@/server/store";
@@ -128,6 +128,9 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
                   <input type="hidden" name="locale" value={locale} />
                   <select name="ticket" className="rounded-full border px-3 py-2">{event.tickets.map((ticket) => <option key={String(ticket.ticket_id)} value={String(ticket.ticket_id)}>{String(ticket.ticket_type)}</option>)}</select>
                   <input name="quantity" type="number" min={1} max={8} defaultValue={1} className="w-20 rounded-full border px-3 py-2" />
+                  {event.tickets.some((ticket) => Number(ticket.price_cents || 0) > 0) ? (
+                    <input name="promo" placeholder="Promo code" className="w-36 rounded-full border px-3 py-2" autoComplete="off" />
+                  ) : null}
                   <button className="rounded-full bg-forest px-3 py-2 text-sm text-cloud">{event.tickets.every((ticket) => Number(ticket.price_cents || 0) === 0) ? "Get free ticket" : "Reserve"}</button>
                 </form>
               ) : null}
@@ -161,6 +164,18 @@ export default async function TicketsPage({ params, searchParams }: { params: Pr
             <input name="quantity" type="number" min={1} max={8} defaultValue={1} className={control} />
             <input name="reason" required placeholder="Why this ticket is complimentary" className={control} />
             <button className={button}>Issue complimentary</button>
+          </form>
+          <form action={ticketPromoAction} className="grid gap-2">
+            <HiddenLocale locale={locale} />
+            <p className="text-sm font-semibold">Promo code</p>
+            <select name="event" className={control}>{owned.map((event) => <option key={event.id} value={event.id}>{event.title}</option>)}</select>
+            <input name="code" required placeholder="Code, such as EARLYBIRD" className={control} />
+            <input name="percent" type="number" min={1} max={90} placeholder="Percent off 1–90 (or leave blank)" className={control} />
+            <input name="amount" placeholder="Fixed amount off in rands, such as 20.00" className={control} />
+            <input name="max" type="number" min={1} placeholder="Max uses, optional" className={control} />
+            <input name="starts" type="datetime-local" className={control} />
+            <input name="ends" type="datetime-local" className={control} />
+            <button className={button}>Add promo code</button>
           </form>
         </section>
       ) : null}

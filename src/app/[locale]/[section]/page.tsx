@@ -217,7 +217,13 @@ function SectionBody({ locale, section, userId, category, q, soon, view }: { loc
               <Link className="mt-3 inline-block text-sm font-semibold" href={localePath(locale, `/community/${post.id}`)}>{t(locale, "open")}</Link>
             </article>
           );
-        }) : view === "following" ? <p className="text-sm">No public post from someone you follow yet.</p> : view === "drafts" ? null : <Empty locale={locale} />}
+        }) : view === "following" ? <p className="text-sm">No public post from someone you follow yet.</p> : view === "drafts" ? null : userId ? (
+          <div className="glass-card px-6 py-12 text-center">
+            <p className="font-serif text-2xl text-forest dark:text-cloud">{t(locale, "empty")}</p>
+            <p className="mt-2 text-muted">Community posts stay free. Share a local update, question or notice.</p>
+            <Link className="mt-4 inline-block rounded-full bg-forest px-4 py-2 text-sm font-semibold text-cloud" href={localePath(locale, "/community/new")}>Write a post</Link>
+          </div>
+        ) : <Empty locale={locale} />}
         <form action={groupAction} className="glass-card space-y-2 p-4">
           <input type="hidden" name="locale" value={locale} />
           <h2 className="font-serif text-2xl">Groups</h2>

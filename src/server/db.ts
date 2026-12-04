@@ -108,6 +108,7 @@ function applyMigrations(db: DatabaseSync): void {
   applyEliteLearnersLicenceBrand(db);
   applyPlatformCompletion(db);
   applyEducationBookings(db);
+  applyPromoAndSubscriptionInterval(db);
 }
 
 function applyArticleLocation(db: DatabaseSync): void {
@@ -312,6 +313,35 @@ function applyEducationBookings(db: DatabaseSync): void {
   for (const row of spelling) insertQuestion.run(...row);
 
   db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0024_education_bookings", stamp);
+}
+
+/** Ticket promo codes and subscription billing interval. Additive only. */
+function applyPromoAndSubscriptionInterval(db: DatabaseSync): void {
+  const applied = new Set((db.prepare("SELECT id FROM schema_migrations").all() as Array<{ id: string }>).map((row) => row.id));
+  if (applied.has("0025_promo_annual_billing")) return;
+
+  addColumn(db, "business_subscriptions", "billing_interval", "TEXT NOT NULL DEFAULT 'monthly'");
+  addColumn(db, "ticket_orders", "promo_code_id", "TEXT");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS event_promo_codes (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL REFERENCES events(id),
+      code TEXT NOT NULL,
+      percent_off INTEGER,
+      amount_off_cents INTEGER,
+      max_uses INTEGER,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      starts_at TEXT,
+      ends_at TEXT,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      UNIQUE(event_id, code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_event_promo_codes_event ON event_promo_codes(event_id, active);
+  `);
+
+  db.prepare("INSERT INTO schema_migrations (id, applied_at) VALUES (?, ?)").run("0025_promo_annual_billing", new Date().toISOString());
 }
 
 function applyCommunityProfiles(db: DatabaseSync): void {

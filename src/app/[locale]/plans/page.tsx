@@ -3,7 +3,7 @@ import { localePath } from "@/lib/i18n";
 import { HiddenLocale, Money, Notice, button, control } from "@/components/chrome";
 import { PaystackPayForm } from "@/components/paystack-pay";
 import { planAction } from "@/server/actions";
-import { activePlan, listPlans, revenueLines, type PlanAudience } from "@/server/commercial";
+import { activePlan, listPlans, resolveSubscriptionAmount, revenueLines, type PlanAudience } from "@/server/commercial";
 import { all } from "@/server/db";
 import { hasPermission } from "@/server/permissions";
 import { currentUser } from "@/server/session";
@@ -69,18 +69,33 @@ export default async function PlansPage({
       <div className="grid gap-4 md:grid-cols-2">
         {plans.map((plan) => {
           const closed = (plan.code === "enterprise" || plan.code === "school_network") && plan.price_cents === 0;
+          const annualCents = resolveSubscriptionAmount(plan, "annual");
           return (
             <article key={plan.code} className="glass-card space-y-3 p-4">
               <h2 className="font-serif text-2xl">{plan.name}</h2>
               <p>
                 <Money cents={plan.price_cents} />
-                {plan.price_cents ? ` / ${plan.billing_interval || "month"}` : ""}
+                {plan.price_cents ? " / month" : ""}
               </p>
+              {plan.price_cents ? (
+                <p className="text-sm text-muted">
+                  Annual: <Money cents={annualCents} />
+                  {plan.annual_price_cents == null ? " (monthly × 10)" : ""}
+                </p>
+              ) : null}
               <p className="text-sm">{plan.summary}</p>
               {user ? (
-                <form action={planAction}>
+                <form action={planAction} className="space-y-2">
                   <HiddenLocale locale={locale} />
                   <input type="hidden" name="plan" value={plan.code} />
+                  {plan.price_cents ? (
+                    <select name="interval" className={control} defaultValue="monthly">
+                      <option value="monthly">Monthly</option>
+                      <option value="annual">Annual</option>
+                    </select>
+                  ) : (
+                    <input type="hidden" name="interval" value="monthly" />
+                  )}
                   <button className={button} disabled={closed && current?.code !== plan.code}>
                     {current?.code === plan.code
                       ? "Current plan"

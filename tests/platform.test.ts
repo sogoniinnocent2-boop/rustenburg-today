@@ -21,7 +21,7 @@ import { useTestDatabase } from "../src/server/init";
 import { deliverOutbox } from "../src/server/mail";
 import { addEpisode, createPodcast, createTalentContest, createVideo, enterTalentContest, moderateVideo, submitMusic, upsertTalent } from "../src/server/media";
 import { applyPaymentWebhook } from "../src/server/payments";
-import { addOrganisationStaff, addTicketType, createGroup, createOrganisation, createTicketOrder, issueComplimentary, joinGroup, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
+import { addOrganisationStaff, addTicketType, createGroup, createOrganisation, createPromoCode, createTicketOrder, issueComplimentary, joinGroup, quoteTicket, releaseExpiredTicketHolds, requestViewing, scanTicket } from "../src/server/platform";
 import { addNewsSource, classifyHttp, confirmVacancy, homeEdition, parseFeed, radioState, reviewNewsItem, saveRadioLicence, scheduleTopFive, setSourceStatus, setStationAir, storeFeedItems, topFive, verifyEmployerIdentity } from "../src/server/citydesk";
 import { approvedHero, decideAsset, placeAsset, registerAsset } from "../src/server/media-library";
 import { saveUploadBytes } from "../src/server/uploads";
@@ -415,6 +415,19 @@ test("roles, geography, tickets, groups and property requests", () => {
   run("UPDATE ticket_orders SET created_at = ? WHERE id = ?", "2000-01-01T00:00:00.000Z", parked.id);
   assert.equal(releaseExpiredTicketHolds() >= 1, true);
   assert.equal(createTicketOrder(buyer, holdType, 1).amountCents, 1000);
+
+  const promoEvent = createEvent(seller, { title: "Promo night", description: "A third test event used only by the automated suite.", category: "music", start: "2026-12-14T18:00:00.000Z" });
+  publishEvent(admin, promoEvent.id);
+  const promoTicket = addTicketType(seller, promoEvent.id, { name: "Door", priceCents: 10000, capacity: 10 });
+  createPromoCode(seller, promoEvent.id, { code: "SAVE20", percentOff: 20, maxUses: 2 });
+  const discounted = createTicketOrder(buyer, promoTicket, 1, "save20");
+  assert.equal(discounted.amountCents, 8000);
+  assert.equal(get<{ used_count: number }>("SELECT used_count FROM event_promo_codes WHERE event_id = ? AND code = 'SAVE20'", promoEvent.id)?.used_count, 1);
+  createPromoCode(seller, promoEvent.id, { code: "EXPIRED", percentOff: 50, endsAt: "2000-01-01T00:00:00.000Z" });
+  assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "EXPIRED"), /expired/i);
+  createPromoCode(seller, promoEvent.id, { code: "ONCE", percentOff: 10, maxUses: 1 });
+  assert.equal(createTicketOrder(resident, promoTicket, 1, "ONCE").amountCents, 9000);
+  assert.throws(() => createTicketOrder(buyer, promoTicket, 1, "ONCE"), /use limit|no longer available/i);
 
   const groupId = createGroup(resident, { name: "Test neighbours", description: "A test group for the automated suite." });
   joinGroup(buyer, groupId);

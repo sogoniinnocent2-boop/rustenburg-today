@@ -155,7 +155,100 @@ export function joinGroup(user: SessionUser, groupId: string): void {
   run("INSERT OR IGNORE INTO group_members (group_id, user_id, created_at) VALUES (?, ?, ?)", groupId, user.id, new Date().toISOString());
 }
 
-export function createTicketOrder(user: SessionUser, ticketId: string, quantity: number): { id: string; amountCents: number; codes: string[] } {
+export function createPromoCode(
+  user: SessionUser,
+  eventId: string,
+  input: {
+    code: string;
+    percentOff?: number | null;
+    amountOffCents?: number | null;
+    maxUses?: number | null;
+    startsAt?: string | null;
+    endsAt?: string | null;
+  },
+): string {
+  ensureReady();
+  assertActive(user);
+  requirePermission(user.id, "tickets.manage");
+  const event = get<{ organiser_id: string }>("SELECT organiser_id FROM events WHERE id = ? AND deleted_at IS NULL", eventId);
+  if (!event) throw new AppError(404, "Event not found");
+  if (event.organiser_id !== user.id && !user.roles.includes("administrator")) throw new AppError(403, "Only the organiser can add promo codes");
+  const code = input.code.trim().toUpperCase().replace(/\s+/g, "");
+  if (code.length < 2 || code.length > 32 || !/^[A-Z0-9_-]+$/.test(code)) throw new AppError(400, "Enter a promo code of letters, numbers, _ or -");
+  const percent = input.percentOff == null || input.percentOff === undefined ? null : Math.floor(Number(input.percentOff));
+  const amountOff = input.amountOffCents == null || input.amountOffCents === undefined ? null : Math.floor(Number(input.amountOffCents));
+  if (percent != null && amountOff != null) throw new AppError(400, "Choose either a percent or a fixed amount off, not both");
+  if (percent == null && amountOff == null) throw new AppError(400, "Choose a percent or a fixed amount off");
+  if (percent != null && (!Number.isInteger(percent) || percent < 1 || percent > 90)) throw new AppError(400, "Percent off must be between 1 and 90");
+  if (amountOff != null && (!Number.isInteger(amountOff) || amountOff < 1 || amountOff > 100_000_000)) throw new AppError(400, "Enter an amount off in cents");
+  const maxUses =
+    input.maxUses == null || input.maxUses === undefined || Number(input.maxUses) === 0
+      ? null
+      : Math.floor(Number(input.maxUses));
+  if (maxUses != null && (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1_000_000)) throw new AppError(400, "Enter a max uses count");
+  const startsAt = input.startsAt?.trim() || null;
+  const endsAt = input.endsAt?.trim() || null;
+  if (startsAt && endsAt && endsAt < startsAt) throw new AppError(400, "The promo end must be after the start");
+  if (get("SELECT id FROM event_promo_codes WHERE event_id = ? AND code = ?", eventId, code)) throw new AppError(409, "That promo code already exists for this event");
+  const id = newId();
+  run(
+    `INSERT INTO event_promo_codes
+      (id, event_id, code, percent_off, amount_off_cents, max_uses, used_count, starts_at, ends_at, active, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1, ?)`,
+    id,
+    eventId,
+    code,
+    percent,
+    amountOff,
+    maxUses,
+    startsAt,
+    endsAt,
+    new Date().toISOString(),
+  );
+  audit(user.id, "ticket.promo", "event", eventId, { code, percent, amountOff });
+  return id;
+}
+
+function applyPromoDiscount(
+  eventId: string,
+  promoCode: string | undefined,
+  baseAmount: number,
+  now: string,
+): { amount: number; promoId: string | null } {
+  if (!promoCode?.trim()) return { amount: baseAmount, promoId: null };
+  if (baseAmount <= 0) throw new AppError(400, "A promo code applies only to a priced ticket");
+  const code = promoCode.trim().toUpperCase().replace(/\s+/g, "");
+  const promo = get<{
+    id: string;
+    percent_off: number | null;
+    amount_off_cents: number | null;
+    max_uses: number | null;
+    used_count: number;
+    starts_at: string | null;
+    ends_at: string | null;
+    active: number;
+  }>(
+    `SELECT id, percent_off, amount_off_cents, max_uses, used_count, starts_at, ends_at, active
+     FROM event_promo_codes WHERE event_id = ? AND code = ?`,
+    eventId,
+    code,
+  );
+  if (!promo || !promo.active) throw new AppError(404, "Promo code not found");
+  if (promo.starts_at && promo.starts_at > now) throw new AppError(409, "This promo code is not active yet");
+  if (promo.ends_at && promo.ends_at < now) throw new AppError(409, "This promo code has expired");
+  if (promo.max_uses != null && promo.used_count >= promo.max_uses) throw new AppError(409, "This promo code has reached its use limit");
+  let amount = baseAmount;
+  if (promo.percent_off != null) amount = Math.floor((baseAmount * (100 - promo.percent_off)) / 100);
+  else if (promo.amount_off_cents != null) amount = Math.max(0, baseAmount - promo.amount_off_cents);
+  return { amount, promoId: promo.id };
+}
+
+export function createTicketOrder(
+  user: SessionUser,
+  ticketId: string,
+  quantity: number,
+  promoCode?: string,
+): { id: string; amountCents: number; codes: string[] } {
   ensureReady();
   assertActive(user);
   requirePermission(user.id, "tickets.buy");
@@ -169,18 +262,37 @@ export function createTicketOrder(user: SessionUser, ticketId: string, quantity:
   );
   if (!ticket) throw new AppError(404, "Ticket not found");
   const id = newId();
-  const amount = ticket.price_cents * qty;
-  const free = amount === 0;
+  const stamp = new Date().toISOString();
+  const baseAmount = ticket.price_cents * qty;
   const codes: string[] = [];
+  let amount = baseAmount;
   transaction(() => {
+    const discounted = applyPromoDiscount(ticket.event_id, promoCode, baseAmount, stamp);
+    amount = discounted.amount;
+    if (discounted.promoId) {
+      const claimed = run(
+        `UPDATE event_promo_codes
+         SET used_count = used_count + 1
+         WHERE id = ?
+           AND active = 1
+           AND (starts_at IS NULL OR starts_at <= ?)
+           AND (ends_at IS NULL OR ends_at >= ?)
+           AND (max_uses IS NULL OR used_count < max_uses)`,
+        discounted.promoId,
+        stamp,
+        stamp,
+      );
+      if (!claimed) throw new AppError(409, "This promo code is no longer available");
+    }
     if (ticket.capacity > 0) {
       const changed = run("UPDATE event_tickets SET reserved_count = reserved_count + ? WHERE id = ? AND reserved_count + ? <= capacity", qty, ticket.id, qty);
       if (!changed) throw new AppError(409, "Not enough tickets remain");
     } else {
       run("UPDATE event_tickets SET reserved_count = reserved_count + ? WHERE id = ?", qty, ticket.id);
     }
+    const free = amount === 0;
     run(
-      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO ticket_orders (id, user_id, event_id, ticket_id, quantity, amount_cents, payment_status, created_at, promo_code_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       id,
       user.id,
       ticket.event_id,
@@ -188,7 +300,8 @@ export function createTicketOrder(user: SessionUser, ticketId: string, quantity:
       qty,
       amount,
       free ? "free" : "unpaid",
-      new Date().toISOString(),
+      stamp,
+      discounted.promoId,
     );
     if (free) {
       for (let index = 0; index < qty; index += 1) {
@@ -198,8 +311,9 @@ export function createTicketOrder(user: SessionUser, ticketId: string, quantity:
       }
     }
   });
-  if (free) audit(user.id, "ticket.order", "ticket_order", id, { free: true });
-  else audit(user.id, "ticket.order", "ticket_order", id);
+  const free = amount === 0;
+  if (free) audit(user.id, "ticket.order", "ticket_order", id, { free: true, promo: Boolean(promoCode) });
+  else audit(user.id, "ticket.order", "ticket_order", id, { promo: Boolean(promoCode) });
   return { id, amountCents: amount, codes };
 }
 
