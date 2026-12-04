@@ -82,6 +82,38 @@ export default async function DeskKindPage({ params, searchParams }: { params: P
                 )}
               </>
             ) : null}
+            {kind === "circle" ? (
+              <>
+                <p className="text-sm">
+                  A study circle appears here when a host publishes one subject, one time, and a place or link. This list stays empty until they do.
+                </p>
+                {user ? (
+                  <a className="btn btn-dark" href="#desk-add">
+                    Host a study circle
+                  </a>
+                ) : (
+                  <Link className="btn btn-dark" href={localePath(locale, `/auth/sign-in?next=/desks/${kind}`)}>
+                    Sign in to host a circle
+                  </Link>
+                )}
+              </>
+            ) : null}
+            {kind === "reading" ? (
+              <>
+                <p className="text-sm">
+                  Reading lists stay empty until a teacher pins a book or lesson. Titles stay in the language the teacher enters.
+                </p>
+                {user ? (
+                  <a className="btn btn-dark" href="#desk-add">
+                    Pin a reading item
+                  </a>
+                ) : (
+                  <Link className="btn btn-dark" href={localePath(locale, `/auth/sign-in?next=/desks/${kind}`)}>
+                    Sign in to pin a reading
+                  </Link>
+                )}
+              </>
+            ) : null}
           </div>
         )}
       </section>

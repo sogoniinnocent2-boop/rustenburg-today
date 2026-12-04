@@ -194,8 +194,9 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
           {userId ? <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/community?view=drafts")}>Drafts</Link> : null}
           <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/books")}>Books</Link>
           <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/live")}>Live notices</Link>
+          <Link className="rounded-full border px-3 py-1" href={localePath(locale, "/jobs?kind=volunteer")}>Volunteer opportunities</Link>
         </div>
-        <p className="text-sm">Public posts, comments and follows. There is no private chat and no endless video feed. A video, when someone adds one, is a single YouTube or Vimeo post.</p>
+        <p className="text-sm">Public posts, comments and follows. There is no private chat and no endless video feed. A video, when someone adds one, is a single YouTube or Vimeo post. Volunteer roles are listed under jobs with kind volunteer.</p>
         {view === "following" && !userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/community")}>Sign in</Link> to see posts from people you follow, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link> and write one.</p> : null}
         {view === "drafts" ? (drafts.length ? drafts.map((draft) => (
           <article key={draft.id} className="rounded-3xl bg-white p-5 dark:bg-white/5">
@@ -416,6 +417,51 @@ function SectionBody({ locale, section, userId, isMinor, category, q, soon, view
         <p className="text-sm">Published listings are here. Open one to request a viewing or a stay. A new listing stays off this page until it is reviewed. The price is the one the owner entered.</p>
         {userId ? <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/property/new")}>List a property</Link>. It stays off this page until it is reviewed.</p> : <p className="text-sm"><Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/property")}>Sign in</Link> to request a viewing, or <Link className="font-semibold" href={localePath(locale, "/auth/sign-up")}>create an account</Link>.</p>}
         {rows.length ? grid(locale, rows, (item) => ({ href: `/property/${item.id}`, title: String(item.title || item.name), excerpt: String(item.description || ""), meta: item.price_cents ? formatRand(item.price_cents) : undefined })) : <Empty locale={locale} createHref="/property/new" createLabel="List a property" />}
+      </div>
+    );
+  }
+  if (section === "support") {
+    const rows = listRecords("campaign");
+    return (
+      <div className="space-y-4">
+        <p className="text-sm">
+          Published support campaigns stay here. Volunteer roles are listed separately under{" "}
+          <Link className="font-semibold" href={localePath(locale, "/jobs?kind=volunteer")}>
+            jobs?kind=volunteer
+          </Link>
+          .
+        </p>
+        <p className="text-sm">
+          <Link className="font-semibold" href={localePath(locale, "/jobs?kind=volunteer")}>
+            Browse volunteer opportunities
+          </Link>
+          {userId ? (
+            <>
+              {" · "}
+              <Link className="font-semibold" href={localePath(locale, "/support/new")}>
+                Start a support campaign
+              </Link>
+            </>
+          ) : (
+            <>
+              {" · "}
+              <Link className="font-semibold" href={localePath(locale, "/auth/sign-in?next=/support")}>
+                Sign in
+              </Link>{" "}
+              to start a campaign
+            </>
+          )}
+        </p>
+        {rows.length
+          ? grid(locale, rows, (item) => ({
+              href: `/support/${item.id}`,
+              title: String(item.title || item.name),
+              excerpt: String(item.description || ""),
+              meta: item.goal_cents ? formatRand(item.goal_cents) : undefined,
+            }))
+          : (
+            <Empty locale={locale} />
+          )}
       </div>
     );
   }

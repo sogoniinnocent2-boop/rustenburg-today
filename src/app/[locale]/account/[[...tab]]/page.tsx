@@ -438,6 +438,14 @@ function SellerStatement({ locale, userId }: { locale: string; userId: string })
 
 function Billing({ locale, userId }: { locale: string; userId: string }) {
   const rows = listUserPayments(userId);
+  const subscriptions = all<{ id: string; name: string; status: string; amount_cents: number; period_end: string | null; billing_interval: string | null }>(
+    `SELECT s.id, p.name, s.status, s.amount_cents, s.period_end, s.billing_interval
+     FROM business_subscriptions s
+     JOIN commercial_plans p ON p.code = s.plan_code
+     WHERE s.user_id = ?
+     ORDER BY s.created_at DESC`,
+    userId,
+  );
   const payouts = listBeneficiaryPayoutObligations(userId);
   const payoutCsv = listMyPayoutObligationsCsv(userId);
   const payoutCsvHref = `data:text/csv;charset=utf-8,${encodeURIComponent(payoutCsv)}`;
@@ -455,6 +463,29 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
           Download statement CSV
         </a>
       </p>
+      <section className="space-y-2">
+        <h2 className="font-serif text-2xl">Subscriptions</h2>
+        <p className="text-sm text-muted">Plan period end dates come from verified payment fulfilment. Unpaid plans have no period yet.</p>
+        {subscriptions.length ? (
+          <ul className="space-y-2">
+            {subscriptions.map((row) => (
+              <li key={row.id} className="rounded-2xl bg-white p-3 text-sm dark:bg-white/5">
+                {row.name} · {row.status} · <Money cents={row.amount_cents} />
+                {row.billing_interval ? ` · ${row.billing_interval}` : ""}
+                {row.period_end ? (
+                  <span className="block text-muted">Period ends {row.period_end.slice(0, 10)}</span>
+                ) : (
+                  <span className="block text-muted">No period end on file</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm">No subscription on this account yet.</p>
+        )}
+      </section>
+      <section className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
+        <h2 className="font-serif text-2xl">Pay history</h2>
       {rows.length ? (
         <ul className="space-y-2">
           {rows.map((row) => (
@@ -467,6 +498,7 @@ function Billing({ locale, userId }: { locale: string; userId: string }) {
       ) : (
         <p>No payment records on this account yet.</p>
       )}
+      </section>
       <section className="space-y-2 border-t border-black/10 pt-4 dark:border-white/10">
         <h2 className="font-serif text-2xl">Seller / organiser statements</h2>
         <p className="text-sm text-muted">

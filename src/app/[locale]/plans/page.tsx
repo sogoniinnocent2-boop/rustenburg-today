@@ -32,8 +32,8 @@ export default async function PlansPage({
   const plans = listPlans(audience);
   const current = user ? activePlan(user.id) : null;
   const history = user
-    ? all<{ id: string; name: string; status: string; amount_cents: number }>(
-        "SELECT s.id, p.name, s.status, s.amount_cents FROM business_subscriptions s JOIN commercial_plans p ON p.code = s.plan_code WHERE s.user_id = ? ORDER BY s.created_at DESC",
+    ? all<{ id: string; name: string; status: string; amount_cents: number; period_end: string | null }>(
+        "SELECT s.id, p.name, s.status, s.amount_cents, s.period_end FROM business_subscriptions s JOIN commercial_plans p ON p.code = s.plan_code WHERE s.user_id = ? ORDER BY s.created_at DESC",
         user.id,
       )
     : [];
@@ -127,6 +127,7 @@ export default async function PlansPage({
               <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 text-sm">
                 <p>
                   {item.name} · {item.status} · <Money cents={item.amount_cents} />
+                  {item.period_end ? ` · period ends ${item.period_end.slice(0, 10)}` : ""}
                 </p>
                 {item.status === "unpaid" ? <PaystackPayForm locale={locale} referenceType="subscription" referenceId={item.id} returnPath="/plans" /> : null}
               </div>

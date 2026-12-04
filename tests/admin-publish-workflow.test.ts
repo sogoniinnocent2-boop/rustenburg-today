@@ -1,5 +1,6 @@
 /**
  * Admin publishing workflow smoke: assign desk → publish news → public list → revoke denies further publish.
+ * Also covers organiser event submit (pending) → admin approve (publish) → public list.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -7,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { before, test } from "node:test";
 import { loadUser, registerAccount, verifyEmail, type SessionUser } from "../src/server/auth";
-import { run } from "../src/server/db";
+import { get, run } from "../src/server/db";
+import { createEvent, listEvents, publishEvent } from "../src/server/city";
 import { assignDepartment, canPublishSection, revokeDepartment } from "../src/server/departments";
 import { listArticles, publishDeskArticle } from "../src/server/editorial";
 import { useTestDatabase } from "../src/server/init";
@@ -36,11 +38,13 @@ function clearArticleRate(userId: string): void {
 
 let admin: SessionUser;
 let desk: SessionUser;
+let organiser: SessionUser;
 
 before(() => {
   useTestDatabase(fs.mkdtempSync(path.join(os.tmpdir(), "rt-admin-publish-wf-")));
   admin = person("admin-publish-wf", ["administrator"]);
   desk = person("desk-publish-wf");
+  organiser = person("event-organiser-wf", ["event_organiser"]);
 });
 
 test("admin assigns news desk, desk publishes, public list shows it, revoke denies further publish", () => {
@@ -84,5 +88,35 @@ test("admin assigns news desk, desk publishes, public list shows it, revoke deni
         imageUrl: "/uploads/admin-publish-workflow-denied.jpg",
       }),
     /not assigned/i,
+  );
+});
+
+test("organiser submits event as pending; admin approve publishes to public list", () => {
+  const start = new Date(Date.now() + 7 * 86400000).toISOString();
+  const created = createEvent(organiser, {
+    title: "Wave1 approval: community clean-up",
+    description: "Organiser submit stays pending until an events manager or admin publishes it.",
+    category: "community",
+    start,
+    venue: "Tlhabane park",
+  });
+
+  const pending = get<{ status: string; organiser_id: string }>("SELECT status, organiser_id FROM events WHERE id = ?", created.id);
+  assert.equal(pending?.status, "pending");
+  assert.equal(pending?.organiser_id, organiser.id);
+  assert.equal(
+    listEvents().some((row) => String(row.slug) === created.slug),
+    false,
+    "pending events must not appear on the public list",
+  );
+
+  publishEvent(admin, created.id);
+
+  const published = get<{ status: string }>("SELECT status FROM events WHERE id = ?", created.id);
+  assert.equal(published?.status, "published");
+  assert.equal(
+    listEvents().some((row) => String(row.slug) === created.slug),
+    true,
+    "approved event must appear on the public list",
   );
 });
